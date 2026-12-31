@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" role="img" aria-labelledby="t d">
+  <title id="t">CNBV MCP</title>
+  <desc id="d">Una tabla de datos y un documento se conectan a un nodo central, que responde en una conversación.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B1F24"/>
+      <stop offset="1" stop-color="#12343A"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="360" rx="20" fill="url(#bg)"/>
+
+  <g font-family="'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="72" y="164" font-size="92" font-weight="700" fill="#EAF4F1" letter-spacing="-2">CNBV <tspan fill="#5FE3B5">MCP</tspan></text>
+    <text x="76" y="220" font-size="27" fill="#B7CFCB">Datos financieros y regulación de México,</text>
+    <text x="76" y="256" font-size="27" fill="#B7CFCB">como herramientas para modelos de IA</text>
+  </g>
+
+  <!-- conexiones -->
+  <g fill="none" stroke-width="3" stroke-linecap="round">
+    <path d="M892 112 C 950 112, 950 180, 1000 180" stroke="#5FE3B5"/>
+    <path d="M892 254 C 950 254, 950 180, 1000 180" stroke="#F5B84B"/>
+    <path d="M1056 180 H 1098" stroke="#EAF4F1"/>
+  </g>
+
+  <!-- tabla de datos -->
+  <g>
+    <rect x="740" y="58" width="152" height="108" rx="10" fill="#0B1F24" stroke="#5FE3B5" stroke-width="2.5"/>
+    <g fill="#5FE3B5">
+      <rect x="756" y="74" width="32" height="12" rx="3"/>
+      <rect x="800" y="74" width="32" height="12" rx="3"/>
+      <rect x="844" y="74" width="32" height="12" rx="3"/>
+    </g>
+    <g fill="#5FE3B5" opacity="0.38">
+      <rect x="756" y="98" width="32" height="12" rx="3"/>
+      <rect x="800" y="98" width="32" height="12" rx="3"/>
+      <rect x="844" y="98" width="32" height="12" rx="3"/>
+      <rect x="756" y="118" width="32" height="12" rx="3"/>
+      <rect x="844" y="118" width="32" height="12" rx="3"/>
+      <rect x="756" y="138" width="32" height="12" rx="3"/>
+      <rect x="800" y="138" width="32" height="12" rx="3"/>
+      <rect x="844" y="138" width="32" height="12" rx="3"/>
+    </g>
+    <rect x="801" y="119" width="30" height="10" rx="3" fill="none" stroke="#5FE3B5" stroke-dasharray="3 3"/>
+  </g>
+
+  <!-- documento -->
+  <g>
+    <path d="M776 200 H 862 L 892 230 V 298 A 10 10 0 0 1 882 308 H 776 A 10 10 0 0 1 766 298 V 210 A 10 10 0 0 1 776 200 Z" fill="#0B1F24" stroke="#F5B84B" stroke-width="2.5"/>
+    <path d="M862 200 V 230 H 892" fill="none" stroke="#F5B84B" stroke-width="2.5" stroke-linejoin="round"/>
+    <g stroke="#F5B84B" stroke-width="5" stroke-linecap="round">
+      <path d="M784 224 H 838"/>
+      <g opacity="0.45">
+        <path d="M784 246 H 872"/>
+        <path d="M784 264 H 872"/>
+        <path d="M784 282 H 848"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- servidor -->
+  <circle cx="1028" cy="180" r="28" fill="#EAF4F1"/>
+  <circle cx="1028" cy="180" r="11" fill="#12343A"/>
+
+  <!-- respuesta -->
+  <g>
+    <path d="M1112 122 H 1202 A 14 14 0 0 1 1216 136 V 210 A 14 14 0 0 1 1202 224 H 1146 L 1124 246 V 224 H 1112 A 14 14 0 0 1 1098 210 V 136 A 14 14 0 0 1 1112 122 Z" fill="#EAF4F1"/>
+    <g stroke-linecap="round" stroke-width="7">
+      <path d="M1120 152 H 1192" stroke="#12343A"/>
+      <path d="M1120 174 H 1176" stroke="#12343A" opacity="0.45"/>
+      <path d="M1120 198 H 1140" stroke="#1FA878"/>
+      <path d="M1154 198 H 1174" stroke="#D9962B"/>
+    </g>
+  </g>
+</svg>
