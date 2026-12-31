@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -38,7 +39,7 @@ from cnbv.errores import DatosNoSincronizados, LimiteExcedido, NoEncontrado, Par
 from cnbv.modelos import Fuente, Pagina
 from cnbv.periodos import escribir_periodo, leer_periodo
 from cnbv.sectores import sector as buscar_sector
-from cnbv.texto import buscar, normalizar, parecidos
+from cnbv.texto import buscar, esencia, normalizar, parecidos
 from cnbv.transporte import Transporte
 
 _TODOS: tuple[Conjunto, ...] = (*SERIES, *TABLAS)
@@ -48,6 +49,9 @@ ACUMULADO = "acumulado_en_el_ejercicio"
 _Clave = TypeVar("_Clave", Concepto, Institucion)
 _SIN_DESCRIPCION = "Sin descripción en el catálogo de la CNBV"
 _SIN_NOMBRE = "Sin nombre en el catálogo de la CNBV"
+_GENERICOS = re.compile(
+    r"\b(banco|banca|casa de bolsa|casa de cambio|grupo financiero|financiera|mexico|sa|sofipo|sofom)\b"
+)
 _SISTEMA = frozenset({"sistema", "total", "total sistema", "total del sistema"})
 
 
@@ -401,8 +405,11 @@ class Datos:
         """Agrupa una tabla. Sin rango de fechas usa el último periodo; nunca suma periodos distintos.
 
         Los filtros aceptan parte del texto y no distinguen acentos; la respuesta dice qué valores se aplicaron.
+        Cada periodo del rango va en sus propias filas, primero el más reciente, y dentro de él `ordenar_por` es una
+        medida que ordena de mayor a menor.
         """
         c = _definicion(id_)
+        agrupar = [g for g in agrupar if g != "periodo"]  # Siempre se agrupa por periodo.
         if isinstance(c, ConjuntoSeries):
             raise ParametroInvalido(
                 f"{c.id} es un conjunto de series, no una tabla.", sugerencia="Consúltalo por concepto e institución."
@@ -462,14 +469,15 @@ class Datos:
             fuente=_fuentes(c, manifiesto)[0],
         )
 
-    def valores(self, id_: str, dimension: str) -> list[str]:
+    def valores(self, id_: str, dimension: str, texto: str | None = None) -> list[str]:
         """Valores que toma una dimensión de una tabla."""
         c = _definicion(id_)
         nombres = [d.nombre for d in c.dimensiones] if isinstance(c, ConjuntoTabla) else list(c.dimensiones)
         if dimension not in nombres:
             raise _opcion_invalida("dimensión", dimension, nombres, c.id)
         manifiesto = self._manifiesto(c)
-        return list(self._valores(manifiesto.id, manifiesto.huella, dimension))
+        valores = list(self._valores(manifiesto.id, manifiesto.huella, dimension))
+        return buscar(texto, valores, str) if texto else valores
 
     def _resolver_filtro(self, manifiesto: Manifiesto, dimension: str, pedidos: str | Sequence[str]) -> list[str]:
         existentes = self._valores(manifiesto.id, manifiesto.huella, dimension)
@@ -603,8 +611,12 @@ def _buscar_conceptos(texto: str, conceptos: Iterable[Concepto]) -> list[Concept
 def _resolver_concepto(pedido: str, catalogo: _Catalogo, conjunto: str) -> Concepto:
     if concepto := catalogo.conceptos.get(pedido.strip().lstrip("0")):
         return concepto
-    iguales = [c for c in catalogo.conceptos.values() if normalizar(c.descripcion) == normalizar(pedido)]
-    candidatos = iguales or _buscar_conceptos(pedido, catalogo.conceptos.values())
+    todos = catalogo.conceptos.values()
+    candidatos = (
+        [c for c in todos if normalizar(c.descripcion) == normalizar(pedido)]
+        or [c for c in todos if esencia(c.descripcion) == esencia(pedido)]
+        or _buscar_conceptos(pedido, todos)
+    )
     if len(candidatos) == 1:
         return candidatos[0]
     if candidatos:
@@ -634,6 +646,9 @@ def _resolver_institucion(pedido: str, catalogo: _Catalogo, conjunto: str) -> In
     else:
         candidatas = [i for i in todas.values() if normalizar(i.nombre) == buscado]
         candidatas = candidatas or buscar(limpio, todas.values(), lambda i: i.nombre)
+        # La CNBV usa nombres cortos: «Banco Azteca» aparece como «Azteca».
+        if not candidatas and (nucleo := _GENERICOS.sub("", buscado).strip()):
+            candidatas = buscar(nucleo, todas.values(), lambda i: i.nombre)
         # «BBVA» es el banco que reporta hoy, no el que dejó de existir hace años.
         ultimo = max((i.ultimo_periodo or "" for i in todas.values()), default="")
         if len(candidatas) > 1 and len(vigentes := [i for i in candidatas if i.ultimo_periodo == ultimo]) == 1:
@@ -767,5 +782,6 @@ def _medidas(c: ConjuntoTabla) -> list[DescripcionCampo]:
 def _formula(c: ConjuntoTabla, medida: str) -> str:
     for r in c.razones:
         if r.nombre == medida:
-            return f"{r.factor} * sum({r.numerador}) / nullif(sum({r.denominador}), 0)"
-    return f"sum({medida})"
+            return f"round({r.factor} * sum({r.numerador}) / nullif(sum({r.denominador}), 0), 6)"
+    # Sumar miles de renglones en punto flotante deja residuos más allá del centavo.
+    return f"round(sum({medida}), 2)"

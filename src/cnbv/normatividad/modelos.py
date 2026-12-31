@@ -72,6 +72,7 @@ class ResultadoBusqueda(Modelo):
     consulta: str
     hallazgos: list[Hallazgo]
     pagina: Pagina
+    normas_pendientes: int = Field(0, description="Normas nuevas o reformadas que faltan en el índice local")
     fuente: Fuente
 
 

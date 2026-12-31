@@ -9,6 +9,8 @@ from difflib import get_close_matches
 from functools import lru_cache
 from typing import TypeVar
 
+from cnbv.errores import ParametroInvalido
+
 T = TypeVar("T")
 
 _PALABRA = re.compile(r"[a-z0-9]+")
@@ -93,6 +95,18 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
     "tdc": ("tarjeta de credito",),
     "gastos": ("gap",),
     "patrimonio": ("capital contable",),
+    # Sectores, por las siglas con que se les conoce.
+    "banco": ("banca",),
+    "bancos": ("banca",),
+    "sofipo": ("sociedades financieras populares",),
+    "sofipos": ("sociedades financieras populares",),
+    "socap": ("sociedades cooperativas de ahorro y prestamo",),
+    "socaps": ("sociedades cooperativas de ahorro y prestamo",),
+    "sofom": ("sociedades financieras de objeto multiple",),
+    "sofomes": ("sociedades financieras de objeto multiple",),
+    "ifpe": ("fondos de pago electronico",),
+    "fintech": ("tecnologia financiera", "fondos de pago electronico", "financiamiento colectivo"),
+    "crowdfunding": ("financiamiento colectivo",),
 }
 
 
@@ -128,6 +142,12 @@ def raices(texto: str) -> list[str]:
     return [raiz(p) for p in normalizar(texto).split() if p not in _VACIAS]
 
 
+def esencia(texto: str) -> str:
+    """Texto normalizado sin las palabras que no lo distinguen: «activo total» y «Activo» son lo mismo."""
+    palabras = normalizar(texto).split()
+    return " ".join(p for p in palabras if p not in _VACIAS and p not in _OPCIONALES) or " ".join(palabras)
+
+
 def buscar(consulta: str, elementos: Iterable[T], campo: Callable[[T], str]) -> list[T]:
     """Elementos que contienen las palabras de la consulta, del más al menos parecido.
 
@@ -156,6 +176,17 @@ def buscar(consulta: str, elementos: Iterable[T], campo: Callable[[T], str]) -> 
                 encontrados.append(((not texto.startswith(junta), len(texto)), posicion, elemento))
     encontrados.sort(key=lambda t: (t[0], t[1]))
     return [elemento for _, _, elemento in encontrados]
+
+
+def elegir(pedido: str, opciones: Iterable[str], nombre: str) -> set[str]:
+    """Opciones de un catálogo que corresponden a lo pedido; si ninguna, falla y las enumera."""
+    opciones = sorted(set(opciones))
+    clave = normalizar(pedido)
+    if hallados := {o for o in opciones if normalizar(o) == clave} or set(buscar(pedido, opciones, str)):
+        return hallados
+    # Una misma opción puede venir escrita de varias formas; se muestra una vez.
+    distintas = list({normalizar(o): o for o in reversed(opciones)}.values())[::-1]
+    raise ParametroInvalido(f"No existe el {nombre} {pedido!r}.", sugerencia=f"Usa uno de: {'; '.join(distintas)}.")
 
 
 def parecidos(clave: str, opciones: Iterable[str], maximo: int = 5) -> list[str]:

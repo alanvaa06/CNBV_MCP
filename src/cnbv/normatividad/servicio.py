@@ -5,13 +5,14 @@ from __future__ import annotations
 import logging
 import re
 import threading
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from cnbv import sharepoint
 from cnbv.cache import Cache
 from cnbv.configuracion import Configuracion
 from cnbv.documentos import texto_de_pdf
@@ -33,7 +34,7 @@ from cnbv.normatividad.modelos import (
     TextoNorma,
 )
 from cnbv.normatividad.segmentos import clave_articulo, segmentar
-from cnbv.texto import buscar, normalizar
+from cnbv.texto import buscar, elegir, normalizar
 from cnbv.transporte import Transporte, escribir_atomico
 
 bitacora = logging.getLogger("cnbv.normatividad")
@@ -107,11 +108,10 @@ class Normatividad:
         catalogo, consultado = self._catalogo(coleccion)
         normas = list(catalogo.values())
         if tipo:
-            tipos = sorted({n["tipo"] for n in normas})
-            normas = _filtrar(normas, tipos, tipo, "tipo de norma", lambda n: [n["tipo"]])
+            tipos = elegir(tipo, (n["tipo"] for n in normas), "tipo de norma")
+            normas = [n for n in normas if n["tipo"] in tipos]
         if sector:
-            sectores = sorted({s for n in normas for s in n["sectores"]})
-            normas = _filtrar(normas, sectores, sector, "sector", lambda n: n["sectores"])
+            normas = _del_sector(normas, sector)
         if texto:
             clave = normalizar(texto)
             siglas = [n for n in normas if n["siglas"] and normalizar(n["siglas"]) == clave]
@@ -143,7 +143,7 @@ class Normatividad:
             reformas=self._ligados("reforma", entrada["ids_reformas"]),
             anexos=self._ligados("anexo", entrada["ids_anexos"]),
             indice=divisiones,
-            fuente=_fuente(entrada["url"], consultado, _momento(entrada["modificado"])),
+            fuente=_fuente(entrada["url"], consultado, sharepoint.momento(entrada["modificado"])),
         )
 
     def _ligados(self, coleccion: str, ids: Sequence[int]) -> list[Reforma]:
@@ -165,11 +165,8 @@ class Normatividad:
             )
 
         def producir() -> list[dict[str, Any]]:
-            carpeta = quote(f"/{_BIBLIOTECAS[coleccion]}")
-            url = (
-                f"{SITIO}/_api/web/GetFolderByServerRelativeUrl('{carpeta}')/Files?$expand=ListItemAllFields&$top=5000"
-            )
-            return [_leer_entrada(coleccion, f) for f in self._transporte.json(url)["value"]]
+            encontrados = sharepoint.archivos(self._transporte, SITIO, _BIBLIOTECAS[coleccion])
+            return [_leer_entrada(coleccion, a) for a in encontrados]
 
         guardado = self._cache.obtener(f"normatividad/{coleccion}/1", _VIGENCIA, producir)
         return {n["id"]: n for n in guardado.valor}, guardado.consultado
@@ -239,7 +236,7 @@ class Normatividad:
         self._indice.guardar(
             entrada["id"], entrada["titulo"], entrada["siglas"], entrada["huella"],
             date.fromisoformat(entrada["fecha"]) if entrada["fecha"] else None,
-            _momento(entrada["modificado"]), consultado, len(paginas), segmentar(paginas),
+            sharepoint.momento(entrada["modificado"]), consultado, len(paginas), segmentar(paginas),
         )  # fmt: skip
         bitacora.info("%s indexado: %s páginas", entrada["id"], len(paginas))
 
@@ -275,6 +272,7 @@ class Normatividad:
     ) -> ResultadoBusqueda:
         """Pasajes que tratan de la consulta, del más al menos pertinente, a lo más uno por artículo."""
         terminos = interpretar(consulta)
+        pendientes = 0
         if not terminos:
             raise ParametroInvalido(
                 "La consulta no tiene palabras que buscar.", sugerencia="Escribe términos concretos."
@@ -282,9 +280,9 @@ class Normatividad:
         if documento:
             documentos = [self._asegurar(documento)[0]["id"]]
         else:
-            self._exigir_indice()
-            indexados = self._indice.documentos()
-            documentos = [n for n in self._normas_de(sector) if n in indexados]
+            pendientes = self._al_dia()
+            normas = list(self._catalogo("norma")[0].values())
+            documentos = [n["id"] for n in (_del_sector(normas, sector) if sector else normas)]
         clases = ["articulo", "pagina", "preambulo", *(["transitorio"] if incluir_transitorios else [])]
         ordenados = ordenar(self._indice.buscar(expresion(terminos), documentos, clases, _CANDIDATOS), terminos)
         hallazgos = [self._hallazgo(o, terminos) for o in ordenados[desplazamiento : desplazamiento + limite]]
@@ -292,6 +290,7 @@ class Normatividad:
             consulta=consulta,
             hallazgos=hallazgos,
             pagina=Pagina.de(len(ordenados), desplazamiento, len(hallazgos)),
+            normas_pendientes=pendientes,
             fuente=_fuente(f"{SITIO}/Normatividad", self._catalogo("norma")[1]),
         )
 
@@ -375,28 +374,26 @@ class Normatividad:
             f"{entrada['siglas'] or entrada['titulo']} no tiene la sección {pedida!r}.", sugerencia=sugerencia
         )
 
-    def _exigir_indice(self) -> None:
+    def _al_dia(self) -> int:
+        """Prepara la búsqueda en todo el acervo. Devuelve cuántas normas publicadas quedan fuera o atrasadas."""
         publicadas, _ = self._catalogo("norma")
-        faltan = [n for i, n in publicadas.items() if i not in self._indice.documentos()]
-        if not faltan:
-            return
-        pesan = sum(n["bytes"] for n in faltan) / 1e6
-        # Unas cuantas normas nuevas se traen solas; el acervo completo se pide.
-        if pesan <= max(self._automatica_mb, 10):
+        indexadas = self._indice.documentos()
+        pendientes = [n for i, n in publicadas.items() if i not in indexadas or indexadas[i].huella != n["huella"]]
+        if not pendientes:
+            return 0
+        pesan = sum(n["bytes"] for n in pendientes) / 1e6
+        if pesan <= self._automatica_mb:
             self.sincronizar()
-            return
-        raise DatosNoSincronizados(
-            f"Para buscar en toda la normatividad faltan por descargar {len(faltan)} normas ({pesan:.0f} MB).",
-            sugerencia="Sincroniza «normatividad», o indica un documento: uno solo se descarga al momento.",
-            detalles={"conjunto": "normatividad", "megabytes": round(pesan)},
-        )
-
-    def _normas_de(self, sector: str | None) -> Iterable[str]:
-        catalogo, _ = self._catalogo("norma")
-        if not sector:
-            return catalogo
-        sectores = sorted({s for n in catalogo.values() for s in n["sectores"]})
-        return [n["id"] for n in _filtrar(list(catalogo.values()), sectores, sector, "sector", lambda n: n["sectores"])]
+            return 0
+        faltan = sum(n["id"] not in indexadas for n in pendientes)
+        # Con unas cuantas normas nuevas por bajar la búsqueda sigue siendo útil; con el índice casi vacío, engaña.
+        if faltan > len(publicadas) / 10:
+            raise DatosNoSincronizados(
+                f"Para buscar en toda la normatividad faltan {faltan} normas por descargar ({pesan:.0f} MB).",
+                sugerencia="Sincroniza «normatividad», o indica un documento: uno solo se descarga al momento.",
+                detalles={"conjunto": "normatividad", "descarga_mb": round(pesan)},
+            )
+        return len(pendientes)
 
     def _hallazgo(self, ordenado: Ordenado, terminos: list[Termino]) -> Hallazgo:
         pasaje = ordenado.candidato
@@ -421,13 +418,9 @@ class Normatividad:
         )
 
 
-def _filtrar(
-    normas: list[dict[str, Any]], opciones: list[str], pedido: str, nombre: str, campo: Any
-) -> list[dict[str, Any]]:
-    validas = {o for o in opciones if normalizar(o) == normalizar(pedido)} or set(buscar(pedido, opciones, str))
-    if not validas:
-        raise ParametroInvalido(f"No existe el {nombre} {pedido!r}.", sugerencia=f"Usa uno de: {'; '.join(opciones)}.")
-    return [n for n in normas if validas & set(campo(n))]
+def _del_sector(normas: list[dict[str, Any]], sector: str) -> list[dict[str, Any]]:
+    sectores = elegir(sector, (s for n in normas for s in n["sectores"]), "sector")
+    return [n for n in normas if sectores & set(n["sectores"])]
 
 
 def _leer_entrada(coleccion: str, archivo: dict[str, Any]) -> dict[str, Any]:
@@ -470,11 +463,6 @@ def _norma(entrada: dict[str, Any], indexados: dict[str, DocumentoIndexado]) -> 
         indexada=entrada["id"] in indexados,
         url=entrada["url"],
     )
-
-
-def _momento(texto: str) -> datetime:
-    momento = datetime.fromisoformat(texto)
-    return momento if momento.tzinfo else momento.replace(tzinfo=UTC)
 
 
 def _fuente(url: str, consultado: datetime, actualizado: datetime | None = None) -> Fuente:

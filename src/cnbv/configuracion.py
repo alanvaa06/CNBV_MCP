@@ -35,9 +35,9 @@ class Configuracion:
     solicitudes_por_segundo: float = field(default_factory=lambda: _numero("CNBV_SOLICITUDES_POR_SEGUNDO", 8))
     """`CNBV_SOLICITUDES_POR_SEGUNDO`: ritmo máximo contra cada servidor de la CNBV."""
 
-    descarga_automatica_mb: float = field(default_factory=lambda: _numero("CNBV_DESCARGA_AUTOMATICA_MB", 0))
+    descarga_automatica_mb: float = field(default_factory=lambda: _numero("CNBV_DESCARGA_AUTOMATICA_MB", 25))
     """`CNBV_DESCARGA_AUTOMATICA_MB`: al consultar un conjunto que no está en disco, se descarga solo si pesa
-    hasta este tamaño. Con 0 nunca se descarga sin pedirlo."""
+    hasta este tamaño; los mayores se piden con `sincronizar`. Con 0 nunca se descarga sin pedirlo."""
 
     certificados_extra: Path | None = field(
         default_factory=lambda: Path(p) if (p := os.environ.get("CNBV_CERTIFICADOS")) else None
