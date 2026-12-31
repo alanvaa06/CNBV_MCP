@@ -102,7 +102,7 @@ Modificatorias` (623) y `Anexos` (501), en PDF.
   publica como dato.
 - Algunas marcas no tienen renglón en «Referencias» (por ejemplo la 91 de la norma 958). Se entregan como marcas sin
   referencia, no se omiten.
-- Algunas normas son imágenes escaneadas: se pueden descargar, pero no buscar ni leer.
+- Las 116 normas traen texto. Si una llegara como imagen escaneada, el paquete lo dice en vez de devolver vacío.
 
 ## Registro
 

@@ -43,7 +43,12 @@ _REFERENCIAS = re.compile(r"^\s*" + r"\s*".join("REFERENCIAS") + r"\s*:?$")
 _REFERENCIA = re.compile(r"^\(?(\d{1,3})\)\s*(\S.+)")
 _REFERENCIA_SIN_PARENTESIS = re.compile(r"^(\d{1,3})\s+((?:Reformad|Adicionad|Derogad|Modificad|Sustituid)[oa]s?\s.+)")
 # Un número entre paréntesis seguido de puntuación es la nota de una oración que venía del renglón anterior.
-_MARCA_SUELTA = re.compile(r"^\W*((?:\(\d{1,3}\)\s*)+)(?![.,;:)\d\s(])")
+_MARCA_SUELTA = re.compile(r"^\W*((?:\(\d{1,3}\)\s*)+)(?![.,;:)\s(])")
+# «(93) 44De las metodologías…»: marcas y llamada a pie que anteceden al nombre de un capítulo.
+_ANTES_DEL_NOMBRE = re.compile(r"^(?:\(\d{1,3}\)\s*)*(?:\d{1,3}\s*(?=[^\W\d]))?")
+_LLAMADA_FINAL = re.compile(r"(?<=[a-záéíóúñ])\d{1,3}$")
+_NOTA_AL_PIE = re.compile(r"^\d{1,3}\s+\S.*\b(?:reformad|adicionad|derogad|sustituid|modificad)[oa]s?\b", re.IGNORECASE)
+_PALABRA = re.compile(r"[a-záéíóúñ]{3}", re.IGNORECASE)
 _DIA = r"(\d{1,2})[°ºo]?\s+de\s+([a-z]+)\s+(?:del?\s+)?(\d{4})"
 _FECHA = re.compile(_DIA, re.IGNORECASE)
 _PUBLICADA = re.compile(rf"publicad[oa]s?\s+en\s+el\s.{{0,80}}?{_DIA}", re.IGNORECASE)
@@ -165,6 +170,8 @@ def _articulado(renglones: list[tuple[int, str]], patron: re.Pattern[str]) -> li
     divisiones: dict[int, str] = {}
     secciones: list[Seccion] = []
     actual: Seccion | None = None
+    titulo: list[tuple[int, str]] = []
+    """Renglones del último encabezado, por si resulta ser texto del artículo anterior."""
     ultimo = 0
     rotulo = False
     for pagina, renglon in renglones:
@@ -174,8 +181,9 @@ def _articulado(renglones: list[tuple[int, str]], patron: re.Pattern[str]) -> li
             if not resto or resto[0].isupper():
                 nivel = _NIVEL[normalizar(division[3])]
                 divisiones = {n: t for n, t in divisiones.items() if n < nivel}
-                divisiones[nivel] = f"{division[2]}. {resto}".rstrip(". ")
+                divisiones[nivel] = f"{division[2]}. {_LLAMADA_FINAL.sub('', resto)}".rstrip(". ")
                 rotulo = not resto
+                titulo = [(pagina, renglon)]
                 actual = None
                 continue
         inicio = patron.match(renglon)
@@ -197,13 +205,21 @@ def _articulado(renglones: list[tuple[int, str]], patron: re.Pattern[str]) -> li
             actual = Seccion("articulo", numero, etiqueta, " > ".join(divisiones.values()), pagina)
             secciones.append(actual)
             rotulo = False
-        elif (rotulo or actual is None) and divisiones and len(renglon) < 200:
-            # Nombre del título o capítulo, que va en los renglones siguientes.
-            nivel = max(divisiones)
-            union = ". " if rotulo else " "
-            divisiones[nivel] = _MARCA_SUELTA.sub("", divisiones[nivel] + union + _MARCA_SUELTA.sub("", renglon))
-            rotulo = False
-            continue
+        elif actual is None and divisiones:
+            # Lo que sigue a un encabezado es su nombre, salvo que ya haya terminado o no sea un nombre.
+            nombre = _LLAMADA_FINAL.sub("", _ANTES_DEL_NOMBRE.sub("", renglon))
+            if secciones and titulo[-1][1].endswith("."):
+                actual = secciones[-1]
+                actual.renglones += titulo
+                del divisiones[max(divisiones)]
+            elif secciones and nombre and (_NOTA_AL_PIE.match(renglon) or not _PALABRA.search(nombre)):
+                actual = secciones[-1]
+            else:
+                titulo.append((pagina, renglon))
+                if nombre:
+                    divisiones[max(divisiones)] += (". " if rotulo else " ") + nombre
+                    rotulo = False
+                continue
         if actual is not None:
             actual.renglones.append((pagina, renglon))
     return secciones

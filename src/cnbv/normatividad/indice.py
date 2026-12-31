@@ -15,7 +15,7 @@ from cnbv.errores import FormatoInesperado
 from cnbv.normatividad.segmentos import Segmentado, clave_articulo, fecha_de
 from cnbv.texto import raices
 
-ESQUEMA = 2
+ESQUEMA = 3
 """Se sube al cambiar las tablas o la forma de dividir; un índice de otra versión se vuelve a crear."""
 
 _TABLAS = """

@@ -116,7 +116,7 @@ def test_api_servida(servidor: dict[str, str]) -> None:
 def test_mcp_por_http(servidor: dict[str, str]) -> None:
     async def correr() -> None:
         async with Client(servidor["mcp"] + "/mcp") as cliente:
-            assert len((await cliente.list_tools()).tools) == 21
+            assert len((await cliente.list_tools()).tools) == 23
             r = await cliente.call_tool("describir_conjunto", {"conjunto": "banca_multiple.capitalizacion"})
             assert not r.is_error
             assert r.structured_content["id"] == "banca_multiple.capitalizacion"

@@ -50,6 +50,43 @@ def test_segmenta_por_articulo_con_su_ubicacion_y_sus_reformas() -> None:
     assert "7 de octubre de 2015" in r.referencias[1]
 
 
+def test_marcas_seguidas_de_numeros() -> None:
+    """Una llamada a pie o un numeral tras la marca no la ocultan, y las notas al pie no son nombres de capítulo."""
+    r = segmentar(
+        [
+            """Artículo 1.- Objeto.
+Apartado A
+(2) 44De las metodologías95
+40 Título reformado mediante Resolución publicada en el Diario Oficial de la Federación el 25 de abril de 2024.
+(1) 93Artículo 2.- Las uniones de crédito se sujetarán a lo siguiente:
+(2) 1. Determinarán el valor de las garantías.
+La fórmula aplica en el caso (7).
+(8), según corresponda.
+Sección Segunda
+(3)
+De la garantía
+41 Artículo adicionado mediante Resolución publicada en el Diario Oficial de la Federación el 25 de abril de 2024.
+que entrará en vigor en 2027.
+Artículo 3.- Las garantías se dividen en apartados.
+Apartado F. Tratándose de posiciones calificadas, el factor será de 100
+por ciento.
+(3) Los demás casos se sujetan al artículo anterior.
+Artículo 4.- Se reserva."""
+        ]
+    )
+    secciones = {s.numero: s for s in r.secciones}
+    assert secciones["1"].renglones[-1][1].startswith("40 Título reformado")
+    assert secciones["2"].ruta == "Apartado A. De las metodologías"
+    assert secciones["2"].marcas == [1, 2]
+    assert secciones["2"].renglones[-1][1] == "que entrará en vigor en 2027."
+    assert secciones["3"].ruta == "Sección Segunda. De la garantía"
+    assert [t for _, t in secciones["3"].renglones][-2:] == [
+        "por ciento.", "(3) Los demás casos se sujetan al artículo anterior.",
+    ]  # fmt: skip
+    assert secciones["3"].marcas == [3]
+    assert secciones["4"].ruta == "Sección Segunda. De la garantía"
+
+
 @pytest.mark.parametrize(
     ("escrito", "clave"), [("Artículo 2 Bis 5", "2 bis 5"), ("art. 3o", "3"), ("2 BIS 5", "2 bis 5"), ("142", "142")]
 )
