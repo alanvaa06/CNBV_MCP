@@ -11,7 +11,9 @@ from cnbv.cache import Cache
 from cnbv.configuracion import Configuracion
 from cnbv.datos.modelos import EstadoSincronizacion
 from cnbv.datos.servicio import Datos
+from cnbv.emisoras.fondos import Fondos
 from cnbv.emisoras.servicio import Emisoras
+from cnbv.emisoras.stiv import Stiv
 from cnbv.glosario import Glosario
 from cnbv.modelos import Modelo
 from cnbv.normatividad.modelos import EstadoIndice
@@ -50,9 +52,11 @@ class CNBV:
         self._transporte = Transporte(self.configuracion)
         cache = Cache(self.configuracion.directorio / "cache")
         self.datos = Datos(self.configuracion, self._transporte)
-        self.emisoras = Emisoras(self.configuracion, self._transporte, cache)
+        stiv = Stiv(self._transporte)
+        self.emisoras = Emisoras(self.configuracion, self._transporte, cache, stiv)
         self.normatividad = Normatividad(self.configuracion, self._transporte, cache)
         self.registro = Registro(self._transporte, cache)
+        self.fondos = Fondos(self.configuracion, cache, stiv, self.registro)
         self.publicaciones = Publicaciones(self.configuracion, self._transporte, cache)
         self.glosario = Glosario(self._transporte, cache)
 

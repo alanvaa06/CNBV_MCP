@@ -48,7 +48,7 @@ class FragmentoTexto(Modelo):
 def leer_partes(nombre: str, contenido: bytes) -> tuple[str, list[str]]:
     """Texto completo de un documento y en qué se divide."""
     extension = PurePosixPath(nombre.lower().strip()).suffix
-    if contenido.startswith(b"%PDF"):
+    if b"%PDF" in contenido[:1024]:  # Los lectores de PDF aceptan basura antes del encabezado, y la CNBV la manda.
         lugares, paginas = paginas_de_pdf(contenido)
         if not any(", parte " in lugar for lugar in lugares):
             return "página", paginas

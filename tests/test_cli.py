@@ -3,8 +3,10 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from typer.testing import CliRunner, Result
 
 from cnbv import CNBV, __version__
@@ -49,6 +51,7 @@ def test_emisoras_normas_y_registro(cnbv_cli) -> None:  # type: ignore[no-untype
     for argumentos, esperado in (
         (("emisoras", "buscar", "walmex"), "Wal-Mart de México"),
         (("emisoras", "envios", "WALMEX", "--tipo", "trimestral"), "477395"),
+        (("emisoras", "fondos", "+TASA"), "17656-23704-022-29a947"),
         (("normas", "lista", "mercado de valores"), "LMV"),
         (("normas", "leer", "norma-633"), "tarjetas de crédito"),
         (("entidades", "bbva"), "040012"),
@@ -70,3 +73,17 @@ def test_un_error_sale_con_codigo_1_y_su_sugerencia(cnbv_cli) -> None:  # type: 
 
 def test_el_cliente_se_puede_usar_como_contexto(cnbv: CNBV) -> None:
     assert cnbv.estado().conjuntos_disponibles == 86
+
+
+@pytest.mark.parametrize(("direccion", "ajeno"), [("127.0.0.1", 400), ("0.0.0.0", 200)])
+def test_la_api_local_solo_atiende_a_este_equipo(  # type: ignore[no-untyped-def]
+    cnbv_cli, monkeypatch: pytest.MonkeyPatch, direccion: str, ajeno: int
+) -> None:
+    servidores: list[Any] = []
+    monkeypatch.setattr("uvicorn.run", lambda servidor, **_: servidores.append(servidor))
+    assert cnbv_cli("api", "--direccion", direccion).exit_code == 0
+    with TestClient(servidores[0]) as cliente:
+        estados = [
+            cliente.get("/openapi.json", headers={"Host": h}).status_code for h in ("localhost:8000", "otro.com")
+        ]
+    assert estados == [200, ajeno]

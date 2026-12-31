@@ -6,7 +6,7 @@ línea y sus errores, porque eso es lo que se prueba. Se quitaron renglones y co
 | Carpeta | Origen | Qué se quitó |
 |---|---|---|
 | `series/`, `analisis/`, `tablas/` | Archivos masivos del Portafolio de Información | Casi todas las instituciones, conceptos y periodos |
-| `stiv/` | Páginas de STIV sobre WALMEX y el listado general | Estado de la página, domicilios, teléfonos y nombres de funcionarios |
+| `stiv/` | Páginas de STIV sobre WALMEX, el fondo +TASA y los listados generales | Estado de la página, domicilios, teléfonos y nombres de funcionarios |
 | `sitios/` | Bibliotecas de SharePoint, padrón y sanciones | Autores de los documentos y sanciones a personas físicas |
 
 `xbrl/` es la excepción: es una taxonomía hecha a mano, con un reporte inventado. Las taxonomías reales no se

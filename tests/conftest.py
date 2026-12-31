@@ -119,6 +119,12 @@ class SitioCNBV:
             f'<td>CENTROS CAMBIARIOS</td><td><a href="/DetalleEntidad?q={n}">DETALLE</a></td></tr>'
             for n in range(9000, 10_000)
         )
+        relleno += (
+            '<tr id="GridViewEntidad_DXDataRow10000"><td>053380</td>'
+            "<td>+TASA, S.A. DE C.V. FONDO DE INVERSIÓN EN INSTRUMENTOS DE DEUDA</td><td>+TASA</td>"
+            "<td>FONDOS DE INVERSIÓN EN INSTRUMENTOS DE DEUDA</td>"
+            '<td><a href="/DetalleEntidad?q=0">DETALLE</a></td></tr>'
+        )
         padron = recurso("sitios/padron.html").decode().replace("</table>", relleno + "</table>")
         self.rutas["https://pes.cnbv.gob.mx/Consulta/ConsultaEntidad"] = lambda _: httpx.Response(200, text=padron)
         self.rutas["https://pes.cnbv.gob.mx/DetalleEntidad"] = lambda _: httpx.Response(
@@ -153,6 +159,30 @@ class SitioCNBV:
             content=comprimir({"ifrsxbrl_WALMEX_2026-2.xbrl": recurso("xbrl/reporte.xbrl")}),
         )
 
+        def fondos(solicitud: httpx.Request) -> httpx.Response:
+            if solicitud.method == "GET":
+                return pagina("fondos.html")
+            campos = {k: v[0] for k, v in parse_qs(solicitud.content.decode(), keep_blank_values=True).items()}
+            evento = campos["__EVENTTARGET"].removeprefix("ctl00$DefaultPlaceholder$")
+            if evento == "ComboFondo":
+                assert campos["ctl00_DefaultPlaceholder_ComboFondo_VI"] == "17656"
+                return pagina("fondos_tasa.html")
+            if evento == "TablaDocumentos":
+                assert campos["__EVENTARGUMENT"] == "8|GOTOPAGE1|1"
+                segunda = recurso("stiv/fondos.html").decode().replace("Página 1 de", "Página 2 de")
+                return httpx.Response(200, text=segunda)
+            # Como STIV: entrega el documento del renglón seleccionado, y si no hay ninguno, el primero.
+            elegido = int(campos["ctl00$DefaultPlaceholder$TablaDocumentos$DXFocusedRowInput"] or 0)
+            kb = [641.20, 1123.89, 462.67, 3130.04, 6969.97, 89.31][elegido]
+            previo, sep, final = recurso("sitios/circular_10-82.pdf").rpartition(b"startxref")
+            previo = b"Content-type: application/pdf" + previo + b"%"
+            relleno = b"x" * (round(kb * 1024) - len(previo) - len(sep) - len(final) - 1)
+            return httpx.Response(
+                200,
+                headers={"Content-Disposition": f"attachment; filename=documento {elegido}..pdf"},
+                content=previo + relleno + b"\n" + sep + final,
+            )
+
         def segun_metodo(consulta: str, resultado: str) -> Callable[[httpx.Request], httpx.Response]:
             return lambda s: pagina(consulta if s.method == "GET" else resultado)
 
@@ -160,6 +190,7 @@ class SitioCNBV:
             base + "ConsultaInformacionEmisoras.aspx": informacion,
             base + "ConsultaRegistro.aspx": segun_metodo("registro.html", "registro_walmex.html"),
             base + "ConsultaValores.aspx": segun_metodo("valores.html", "valores_walmex.html"),
+            base + "ConsultaProspectoFondo.aspx": fondos,
             base + "DatosEmisora.aspx": lambda _: pagina("datos_walmex.html"),
             base + "ConsultaRegistroEmisora.aspx": lambda _: pagina("inscripciones_walmex.html"),
             base + "Detalle.aspx": lambda s: pagina("detalle_468741.html") if s.method == "GET" else adjunto,

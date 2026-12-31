@@ -5,31 +5,20 @@ from __future__ import annotations
 import io
 import re
 import threading
-import time
 import zipfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from html import unescape
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
-from urllib.parse import unquote_plus, urlsplit
+from urllib.parse import urlsplit
 
 from cnbv.cache import Cache
 from cnbv.configuracion import Configuracion
 from cnbv.documentos import LEGIBLES, MAXIMO_DESCOMPRIMIDO, en_partes, fragmentar, leer_partes, paginas_de_pdf
-from cnbv.emisoras.formularios import (
-    BASE,
-    PREFIJO,
-    Fila,
-    PaginaWeb,
-    campos_fecha,
-    campos_lista,
-    campos_pagina,
-    leer_fecha,
-    texto,
-)
+from cnbv.emisoras.formularios import BASE, PREFIJO, PaginaWeb, campos_fecha, campos_lista, leer_fecha, texto
 from cnbv.emisoras.modelos import (
     ContenidoEnvio,
     DetalleEnvio,
@@ -44,6 +33,7 @@ from cnbv.emisoras.modelos import (
     SeccionEnvio,
     Valor,
 )
+from cnbv.emisoras.stiv import Stiv
 from cnbv.emisoras.taxonomia import SERVIDOR, Taxonomia, compilar, direccion
 from cnbv.emisoras.xbrl import Instancia, armar_estado, contar_hechos, esquema_de, leer_instancia, textos
 from cnbv.errores import FormatoInesperado, LimiteExcedido, NoEncontrado, ParametroInvalido
@@ -75,22 +65,20 @@ _NOMBRE_REGISTRO = "CNBV, Registro Nacional de Valores"
 _POR_PAGINA_ENVIOS = 20
 _POR_PAGINA_VALORES = 25
 _VIGENCIA_CATALOGO = timedelta(days=1)
-_VIGENCIA_FORMULARIO = 600.0
 _ENTRE_TRIMESTRES = timedelta(days=75)
 """Lo que puede tardar en llegar, después del reporte de un trimestre, el dictaminado del anterior."""
 _CLAVE_AL_INICIO = re.compile(r"^\[\s*([^\]]*?)\s*\]\s*(.*)$")
 _CLAVE_AL_FINAL = re.compile(r"^(.*?)\s*\[\s*([^\[\]]*?)\s*\]$")
-_NOMBRE_ARCHIVO = re.compile(r"filename=\"?([^\";]+)")
 
 
 class Emisoras:
     """Emisoras de valores inscritas en la CNBV."""
 
-    def __init__(self, configuracion: Configuracion, transporte: Transporte, cache: Cache) -> None:
+    def __init__(self, configuracion: Configuracion, transporte: Transporte, cache: Cache, stiv: Stiv) -> None:
         self._transporte = transporte
         self._cache = cache
         self._directorio = configuracion.directorio
-        self._formularios = _Memoria()
+        self._stiv = stiv
         self._taxonomias: dict[str, Taxonomia] = {}
         self._candado = threading.Lock()
         # Un reporte anual tarda segundos en leerse y se consulta por partes. El archivo de un envío no cambia.
@@ -105,7 +93,7 @@ class Emisoras:
     def _catalogo(self) -> Any:
         def producir() -> list[dict[str, Any]]:
             emisoras: dict[str, dict[str, Any]] = {}
-            for id_, nombre in self._formulario(_REGISTRO).opciones("comboRegistro"):
+            for id_, nombre in self._stiv.formulario(_REGISTRO).opciones("comboRegistro"):
                 partes = _CLAVE_AL_FINAL.match(nombre)
                 emisoras[id_] = {
                     "id": id_,
@@ -114,7 +102,7 @@ class Emisoras:
                     "en_registro": True,
                     "publica_envios": False,
                 }
-            for id_, nombre in self._formulario(_ENVIOS).opciones("ctl00_DefaultPlaceholder_ComboEmisoras"):
+            for id_, nombre in self._stiv.formulario(_ENVIOS).opciones("ctl00_DefaultPlaceholder_ComboEmisoras"):
                 if id_ == "0":  # «Todas»
                     continue
                 partes = _CLAVE_AL_INICIO.match(nombre)
@@ -175,14 +163,14 @@ class Emisoras:
             )
 
         def producir() -> dict[str, Any]:
-            formulario = self._formulario(_REGISTRO)
+            formulario = self._stiv.formulario(_REGISTRO)
             nombre = dict(formulario.opciones("comboRegistro"))[e.id]
             campos = formulario.campos() | campos_lista("comboRegistro", e.id, nombre, prefijo_vi="")
-            general = self._enviar(_REGISTRO, campos | {"__EVENTTARGET": f"{PREFIJO}LinkInformacionGeneral"})
+            general = self._stiv.enviar(_REGISTRO, campos | {"__EVENTTARGET": f"{PREFIJO}LinkInformacionGeneral"})
             if general.etiqueta("LabelFolioSector") != e.id:
                 raise FormatoInesperado(f"STIV devolvió los datos de otra emisora en vez de {nombre}.")
-            datos = self._pagina(_enlace("DatosEmisora", general.contenido))
-            registro = self._pagina(_enlace("ConsultaRegistroEmisora", general.contenido))
+            datos = self._stiv.pagina(_enlace("DatosEmisora", general.contenido))
+            registro = self._stiv.pagina(_enlace("ConsultaRegistroEmisora", general.contenido))
             # La página trae también domicilio, teléfonos y funcionarios. No se recogen: no son información financiera.
             return {
                 "denominacion": datos.etiqueta("LabelDenominacion") or e.nombre,
@@ -210,7 +198,7 @@ class Emisoras:
         desplazamiento: int = 0,
     ) -> ListaValores:
         """Valores inscritos en el Registro Nacional de Valores."""
-        formulario = self._formulario(_VALORES)
+        formulario = self._stiv.formulario(_VALORES)
         prefijo = "ctl00_DefaultPlaceholder_"
         e = self.resolver(emisora) if emisora else None
         opciones = formulario.opciones(f"{prefijo}ComboEmisoras")
@@ -239,7 +227,7 @@ class Emisoras:
             | campos_lista("ComboBoxInstrumento", *tipo)
             | campos_lista("ComboBoxStatus", *estatus)
         )
-        total, filas = self._cuadricula(_VALORES, campos, _POR_PAGINA_VALORES, desplazamiento, limite)
+        total, filas = self._stiv.cuadricula(_VALORES, campos, _POR_PAGINA_VALORES, desplazamiento, limite)
         valores = []
         for f in filas:
             nombre = _CLAVE_AL_FINAL.match(f.celdas[1])
@@ -283,7 +271,7 @@ class Emisoras:
         inicio = desde or (date(1990, 1, 1) if e else fin - timedelta(days=7))
         if inicio > fin:
             raise ParametroInvalido(f"El rango está invertido: {inicio} es posterior a {fin}.")
-        opciones = dict(self._formulario(_ENVIOS).opciones("ctl00_DefaultPlaceholder_ComboEmisoras"))
+        opciones = dict(self._stiv.formulario(_ENVIOS).opciones("ctl00_DefaultPlaceholder_ComboEmisoras"))
         id_ = e.id if e else "0"
         campos = (
             campos_lista("ComboEmisoras", id_, opciones[id_])
@@ -291,7 +279,7 @@ class Emisoras:
             | campos_fecha("DateHasta", fin)
             | {f"{PREFIJO}ComboPeriodo": "0", f"{PREFIJO}ComboTipoInformacion": TIPOS_ENVIO.get(tipo or "", "0")}
         )
-        total, filas = self._cuadricula(_ENVIOS, campos, _POR_PAGINA_ENVIOS, desplazamiento, limite)
+        total, filas = self._stiv.cuadricula(_ENVIOS, campos, _POR_PAGINA_ENVIOS, desplazamiento, limite)
         envios = []
         for f in filas:
             hallado = re.search(r"PerformCallback\((\d+)\)", " ".join(f.enlaces))
@@ -345,13 +333,13 @@ class Emisoras:
         }
 
     def _pagina_envio(self, numero: str) -> tuple[str, PaginaWeb]:
-        campos = self._formulario(_ENVIOS).campos()
+        campos = self._stiv.formulario(_ENVIOS).campos()
         campos |= {"__CALLBACKID": f"{PREFIJO}callbackPanel", "__CALLBACKPARAM": f"c0:{numero}"}
         respuesta = self._transporte.pedir("POST", BASE + _ENVIOS, formulario=campos).text
         hallado = re.search(r"Detalle\.aspx\?enc=[^'\"\\]+", respuesta)
         if hallado is None:
             raise NoEncontrado(f"No existe el envío {numero}.", sugerencia="Obtén el id de la lista de envíos.")
-        return hallado[0], self._pagina(hallado[0])
+        return hallado[0], self._stiv.pagina(hallado[0])
 
     def adjunto(self, id_: str) -> Path:
         """Descarga el archivo de un envío y devuelve dónde quedó."""
@@ -363,12 +351,11 @@ class Emisoras:
             return previos[0]
         ruta, pagina = self._pagina_envio(envio.id)
         campos = pagina.campos() | {"__EVENTTARGET": "DataViewContenido$DescargaArchivo"}
-        respuesta = self._transporte.pedir("POST", BASE + ruta, formulario=campos)
-        encabezado = _NOMBRE_ARCHIVO.search(respuesta.headers.get("Content-Disposition", ""))
-        if encabezado is None or not respuesta.content:
+        recibido = self._stiv.archivo(ruta, campos)
+        if recibido is None:
             raise NoEncontrado(f"La CNBV no entregó el archivo del envío {envio.id}.")
-        destino = directorio / _nombre_seguro(unquote_plus(encabezado[1]))
-        escribir_atomico(destino, respuesta.content)
+        destino = directorio / recibido[0]
+        escribir_atomico(destino, recibido[1])
         return destino
 
     def leer(self, id_: str, *, desde: int = 1, maximo_caracteres: int = 20_000) -> ContenidoEnvio:
@@ -563,71 +550,6 @@ class Emisoras:
 
     # ── páginas de STIV ──
 
-    def _pagina(self, ruta: str) -> PaginaWeb:
-        return PaginaWeb(self._transporte.pedir("GET", BASE + ruta).content.decode("utf-8", "replace"))
-
-    def _enviar(self, ruta: str, campos: Mapping[str, str]) -> PaginaWeb:
-        respuesta = self._transporte.pedir("POST", BASE + ruta, formulario=campos)
-        return PaginaWeb(respuesta.content.decode("utf-8", "replace"))
-
-    def _formulario(self, ruta: str) -> PaginaWeb:
-        """Página inicial de una consulta. Su estado no caduca pronto, así que se reutiliza unos minutos."""
-        return self._formularios.obtener(ruta, lambda: self._pagina(ruta))
-
-    def _cuadricula(
-        self, ruta: str, campos: Mapping[str, str], por_pagina: int, desplazamiento: int, limite: int
-    ) -> tuple[int, list[Fila]]:
-        """Ejecuta una búsqueda y trae las páginas necesarias para cubrir el tramo pedido."""
-        if limite < 1 or desplazamiento < 0:
-            raise ParametroInvalido("`limite` debe ser al menos 1 y `desplazamiento` no puede ser negativo.")
-        consulta = f"{ruta}|{sorted(campos.items())}"
-        completos = self._formulario(ruta).campos() | dict(campos) | {f"{PREFIJO}BotonBuscar": "Buscar"}
-        primera = self._formularios.obtener(consulta, lambda: self._enviar(ruta, completos))
-        filas = primera.filas()
-        total = primera.total() or len(filas)
-        if desplazamiento >= total:
-            return total, []
-        estado = primera.campos()
-        llave = next((v for k, v in estado.items() if k.endswith("$DXKVInput")), "")
-        fin = min(desplazamiento + limite, total)
-        resultado: list[Fila] = []
-        for n in range(desplazamiento // por_pagina, (fin - 1) // por_pagina + 1):
-            if n > 0:
-                peticion = estado | campos_pagina("GridViewResultados", llave, n)
-                respuesta = self._transporte.pedir("POST", BASE + ruta, formulario=peticion).content
-                filas = PaginaWeb(_desescapar(respuesta.decode("utf-8", "replace"))).filas()
-                if not filas:
-                    raise FormatoInesperado(f"STIV cambió: la página {n + 1} de resultados llegó vacía.")
-            resultado += filas
-        inicio = desplazamiento - desplazamiento // por_pagina * por_pagina
-        return total, resultado[inicio : inicio + fin - desplazamiento]
-
-
-class _Memoria:
-    """Páginas recientes, para no repetir la misma consulta al paginar."""
-
-    def __init__(self, maximo: int = 32) -> None:
-        self._guardadas: dict[str, tuple[float, PaginaWeb]] = {}
-        self._maximo = maximo
-        self._candado = threading.Lock()
-
-    def obtener(self, clave: str, producir: Callable[[], PaginaWeb]) -> PaginaWeb:
-        with self._candado:
-            previa = self._guardadas.get(clave)
-        if previa and time.monotonic() - previa[0] < _VIGENCIA_FORMULARIO:
-            return previa[1]
-        pagina = producir()
-        with self._candado:
-            self._guardadas[clave] = (time.monotonic(), pagina)
-            while len(self._guardadas) > self._maximo:
-                self._guardadas.pop(min(self._guardadas, key=lambda k: self._guardadas[k][0]))
-        return pagina
-
-
-def _desescapar(respuesta: str) -> str:
-    r"""El contenido de un callback llega como cadena de JavaScript: `<\/script>` tiene que volver a ser etiqueta."""
-    return re.sub(r"\\(.)", lambda m: {"r": "\r", "n": "\n", "t": "\t"}.get(m[1], m[1]), respuesta)
-
 
 def _enlace(pagina: str, contenido: str) -> str:
     hallado = re.search(rf"{pagina}\.aspx\?param1=[^\"'\\ <&]+", contenido)
@@ -666,9 +588,3 @@ def _cierre(trimestre: str) -> date:
 def _fecha_cierre(instancia: Instancia) -> date | None:
     cierre = instancia.primero("DateOfEndOfReportingPeriod2013")
     return date.fromisoformat(cierre[:10]) if cierre else None
-
-
-def _nombre_seguro(nombre: str) -> str:
-    """Nombre de archivo sin rutas ni caracteres problemáticos: viene de fuera."""
-    limpio = re.sub(r"[^\w .()+-]", "_", PurePosixPath(nombre.replace("\\", "/")).name).strip(" .")
-    return limpio[-150:] or "adjunto"

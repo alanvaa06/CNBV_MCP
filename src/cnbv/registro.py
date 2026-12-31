@@ -73,6 +73,13 @@ class Registro:
 
     # ── padrón ──
 
+    def padron(self) -> list[Entidad]:
+        """Todas las entidades."""
+        return [
+            Entidad.model_validate(f)
+            for f in self._cache.obtener("registro/padron/1", _VIGENCIA, self._leer_padron).valor
+        ]
+
     def entidades(
         self, texto: str | None = None, *, sector: str | None = None, limite: int = 20, desplazamiento: int = 0
     ) -> ListaEntidades:

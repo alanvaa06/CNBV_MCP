@@ -19,7 +19,7 @@ PREFIJO = "ctl00$DefaultPlaceholder$"
 
 _ESPACIOS = re.compile(r"\s+")
 _VALORES = re.compile(r"itemsValue=\[([^\]]*)\]")
-_TOTAL = re.compile(r"P.ginas?\s+\d+\s+de\s+([\d,]+)\s+\(([\d,]+)")
+_PAGINADOR = re.compile(r"P.ginas?\s+([\d,]+)\s+de\s+[\d,]+\s+\(([\d,]+)")
 _FECHA = re.compile(r"(\d{2})/(\d{2})/(\d{4})(?:\s+(\d{1,2}):(\d{2}):(\d{2})\s+([ap]))?")
 
 
@@ -79,9 +79,16 @@ class PaginaWeb:
 
     def total(self) -> int | None:
         """Total de elementos que anuncia el paginador, si hay más de una página."""
+        return self._paginador(2)
+
+    def numero(self) -> int | None:
+        """Número de esta página, desde 1, si hay más de una."""
+        return self._paginador(1)
+
+    def _paginador(self, grupo: int) -> int | None:
         for pie in self.arbol.xpath('//*[contains(@class, "dxgvPager")]'):
-            if hallado := _TOTAL.search(texto(pie)):
-                return int(hallado[2].replace(",", ""))
+            if hallado := _PAGINADOR.search(texto(pie)):
+                return int(hallado[grupo].replace(",", ""))
         return None
 
     def etiqueta(self, id_: str) -> str | None:

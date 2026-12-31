@@ -24,6 +24,7 @@ from pydantic import Field
 from cnbv._version import __version__
 from cnbv.cliente import CNBV
 from cnbv.datos.modelos import Concepto, ConjuntoDetalle, PosicionInstitucion
+from cnbv.emisoras.fondos import ContenidoDocumentoFondo, ListaDocumentosFondo
 from cnbv.emisoras.modelos import (
     ContenidoEnvio,
     DetalleEnvio,
@@ -52,6 +53,7 @@ buscar_conjuntos y consúltalo con consultar_serie (evolución), comparar_instit
 consultar_tabla (conjuntos de tipo «tabla»: crédito, captación, reclamaciones). Para balance y resultados de un \
 sector, <sector>.series cubre el historial y <sector>.analisis agrega indicadores como el ICAP.
 Emisoras de la bolsa: listar_envios y leer_envio para eventos relevantes y reportes; estados_financieros para cifras.
+Fondos de inversión: buscar_prospectos y leer_prospecto.
 Normatividad: buscar_en_normas encuentra el artículo y leer_norma da su texto completo; cita siempre de leer_norma.
 
 Los nombres se aceptan tal cual («BBVA», «activo total», «CUB»); si hay ambigüedad, el error enumera las opciones.
@@ -514,6 +516,25 @@ class Herramientas:
             otros_estados=[d for d in r.disponibles if d.clave not in incluidos and d.hechos],
         )
 
+    def buscar_prospectos(
+        self,
+        fondo: Annotated[str | None, Field(description="Clave de pizarra (VLMXLPE), nombre o id del fondo")] = None,
+        limite: Annotated[int, Field(ge=1, le=50)] = 20,
+        desplazamiento: Desplazamiento = 0,
+    ) -> ListaDocumentosFondo:
+        """Prospectos, documentos de información clave (DICI) y avisos de los fondos de inversión, del más reciente al
+        más antiguo. Ahí están su objetivo, sus comisiones y su régimen de inversión. Sin fondo, los últimos."""
+        return self._cnbv.fondos.documentos(fondo, limite=limite, desplazamiento=desplazamiento)
+
+    def leer_prospecto(
+        self,
+        id_documento: Annotated[str, Field(description="Id que devuelve buscar_prospectos")],
+        desde: Desde = 1,
+        maximo_caracteres: Caracteres = 12_000,
+    ) -> ContenidoDocumentoFondo:
+        """Texto de un documento de un fondo de inversión, por páginas."""
+        return self._cnbv.fondos.leer(id_documento, desde=desde, maximo_caracteres=maximo_caracteres)
+
     # ── normatividad ──
 
     def listar_normas(
@@ -666,6 +687,8 @@ _TITULOS: dict[str, dict[str, str]] = {
         "listar_envios": "Listar envíos de emisoras",
         "leer_envio": "Leer un envío",
         "estados_financieros": "Estados financieros de una emisora",
+        "buscar_prospectos": "Buscar prospectos de fondos",
+        "leer_prospecto": "Leer un prospecto de fondo",
     },
     "normatividad": {
         "listar_normas": "Listar normas",

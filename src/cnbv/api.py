@@ -31,6 +31,7 @@ from cnbv.datos.modelos import (
     ResultadoSeries,
     ResultadoTabla,
 )
+from cnbv.emisoras.fondos import ContenidoDocumentoFondo, ListaDocumentosFondo
 from cnbv.emisoras.modelos import (
     ContenidoEnvio,
     DetalleEnvio,
@@ -102,6 +103,7 @@ datos = APIRouter(prefix="/datos", tags=["Datos financieros"])
 emisoras = APIRouter(prefix="/emisoras", tags=["Emisoras"])
 normas = APIRouter(prefix="/normas", tags=["Normatividad"])
 registro = APIRouter(tags=["Entidades y sanciones"])
+fondos = APIRouter(prefix="/fondos", tags=["Fondos de inversión"])
 publicaciones = APIRouter(tags=["Publicaciones y glosario"])
 
 # Las rutas son funciones síncronas a propósito: FastAPI las corre en su grupo de hilos y el cliente es seguro ahí.
@@ -323,6 +325,35 @@ def leer_estados(
     )
 
 
+# ── fondos ──
+
+
+@fondos.get("/documentos")
+def listar_documentos_fondos(
+    cnbv: Cliente,
+    fondo: Annotated[str | None, Query(description="Clave de pizarra, nombre o id")] = None,
+    limite: Limite = 20,
+    desplazamiento: Desplazamiento = 0,
+) -> ListaDocumentosFondo:
+    """Prospectos y documentos de información clave, del más reciente al más antiguo."""
+    return cnbv.fondos.documentos(fondo, limite=limite, desplazamiento=desplazamiento)
+
+
+@fondos.get("/documentos/{id_documento}/texto")
+def leer_documento_fondo(
+    cnbv: Cliente, id_documento: str, desde: Desde = 1, maximo_caracteres: Caracteres = 20_000
+) -> ContenidoDocumentoFondo:
+    """Texto de un documento, por páginas."""
+    return cnbv.fondos.leer(id_documento, desde=desde, maximo_caracteres=maximo_caracteres)
+
+
+@fondos.get("/documentos/{id_documento}/archivo", response_class=FileResponse)
+def descargar_documento_fondo(cnbv: Cliente, id_documento: str) -> FileResponse:
+    """Archivo original."""
+    ruta = cnbv.fondos.archivo(id_documento)
+    return FileResponse(ruta, filename=ruta.name)
+
+
 # ── normatividad ──
 
 
@@ -510,7 +541,7 @@ def crear_api(cnbv: CNBV | None = None) -> FastAPI:
         lifespan=ciclo,
         responses=respuestas,
     )
-    for rutas in (general, datos, emisoras, normas, registro, publicaciones):
+    for rutas in (general, datos, emisoras, fondos, normas, registro, publicaciones):
         app.include_router(rutas, prefix="/v1")
 
     @app.get("/", include_in_schema=False)

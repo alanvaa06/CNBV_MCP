@@ -19,7 +19,8 @@ lógica y dan la misma respuesta.
 | | Contenido |
 |---|---|
 | **Datos financieros** | 86 conjuntos de 13 sectores, 196 millones de renglones: balances, resultados, capital, morosidad, reservas y crédito comercial, de consumo y de vivienda a detalle |
-| **Emisoras** | Ficha, valores inscritos y envíos al público de más de mil emisoras; estados financieros completos leídos del XBRL |
+| **Emisoras** | Ficha, valores inscritos y envíos al público de más de mil emisoras; estados financieros y notas completos, leídos del XBRL |
+| **Fondos de inversión** | 6,811 prospectos y documentos de información clave de unos 730 fondos |
 | **Normatividad** | 116 leyes, disposiciones y circulares, por artículo, con sus 623 resoluciones y 501 anexos |
 | **Registro** | 5,414 entidades supervisadas y 8,325 sanciones |
 | **Publicaciones** | 3,961 boletines y reportes en Excel y PDF, y el glosario oficial |
@@ -89,7 +90,7 @@ Para un cliente que arranca el servidor por su cuenta:
 }
 ```
 
-Por HTTP: `cnbv mcp --transporte http`, en `http://127.0.0.1:8001/mcp`. Son 21 herramientas; para exponer menos,
+Por HTTP: `cnbv mcp --transporte http`, en `http://127.0.0.1:8001/mcp`. Son 23 herramientas; para exponer menos,
 `--superficies datos,normatividad`.
 
 La API y el servidor MCP no piden contraseña. Por eso solo escuchan en el propio equipo; para publicarlos, ponles

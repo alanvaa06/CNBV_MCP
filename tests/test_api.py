@@ -24,7 +24,7 @@ def api(cnbv: CNBV) -> Iterator[TestClient]:
 def test_openapi_describe_todas_las_rutas(api: TestClient) -> None:
     documento = api.get("/openapi.json").json()
     operaciones = [(r, m, o) for r, metodos in documento["paths"].items() for m, o in metodos.items()]
-    assert len(operaciones) == 34
+    assert len(operaciones) == 37
     for ruta, metodo, operacion in operaciones:
         assert operacion.get("description") or operacion.get("summary"), ruta
         assert ruta.startswith("/v1/"), ruta
@@ -58,6 +58,8 @@ def test_series(api: TestClient) -> None:
         "/v1/emisoras/envios?emisora=WALMEX&tipo=trimestral",
         "/v1/emisoras/envios/468741",
         "/v1/emisoras/envios/468741/estados?estado=210000",
+        "/v1/fondos/documentos?fondo=%2BTASA",
+        "/v1/fondos/documentos/17656-23704-022-29a947/texto",
         "/v1/normas?texto=credito",
         "/v1/normas/norma-633",
         "/v1/normas/norma-633/texto",
@@ -96,6 +98,8 @@ def test_descargas(api: TestClient) -> None:
     assert r.content.startswith(b"%PDF-")
     r = api.get("/v1/emisoras/envios/468741/archivo")
     assert "ifrsxbrl_WALMEX_2026-2.zip" in r.headers["content-disposition"]
+    r = api.get("/v1/fondos/documentos/17656-23704-022-29a947/archivo")
+    assert len(r.content) == round(1123.89 * 1024)
 
 
 @pytest.mark.parametrize(

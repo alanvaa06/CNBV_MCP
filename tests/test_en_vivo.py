@@ -58,6 +58,13 @@ def test_emisora_con_reporte_xbrl(cnbv: CNBV) -> None:
     assert activos == pasivos + capital  # type: ignore[operator]
 
 
+def test_fondos(cnbv: CNBV) -> None:
+    documentos = cnbv.fondos.documentos("+TASA").documentos
+    dici = next(d for d in documentos if d.tipo.startswith("Documento de Información Clave"))
+    assert dici.id
+    assert "+TASA" in cnbv.fondos.leer(dici.id).contenido.texto
+
+
 def test_normatividad(cnbv: CNBV) -> None:
     r = cnbv.normatividad.leer("CUB", "2 Bis 5")
     assert "Artículo 2 Bis 5" in r.seccion

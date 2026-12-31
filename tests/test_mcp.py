@@ -37,7 +37,7 @@ def herramientas(servidor: Any) -> list[Any]:
 
 def test_las_herramientas_estan_descritas_y_tipadas(cnbv: CNBV) -> None:
     lista = herramientas(crear_servidor(cnbv))
-    assert len(lista) == 21
+    assert len(lista) == 23
     for h in lista:
         assert h.description, h.name
         assert len(h.description) >= 40, h.name
@@ -55,7 +55,7 @@ def test_se_puede_exponer_una_sola_superficie(cnbv: CNBV) -> None:
     assert "buscar_en_normas" in nombres
     assert "consultar_serie" not in nombres
     por_superficie = [{h.name for h in herramientas(crear_servidor(cnbv, superficies=[s]))} for s in SUPERFICIES]
-    assert len(set().union(*por_superficie)) == 21
+    assert len(set().union(*por_superficie)) == 23
     with pytest.raises(ParametroInvalido, match="deportes"):
         crear_servidor(cnbv, superficies=["deportes"])
 
@@ -73,6 +73,8 @@ def test_cada_herramienta_responde(cnbv: CNBV) -> None:
         ("buscar_valores", {"emisora": "WALMEX"}),
         ("listar_envios", {"emisora": "WALMEX", "tipo": "trimestral"}),
         ("estados_financieros", {"id_envio": "468741", "estados": ["210000"]}),
+        ("buscar_prospectos", {"fondo": "+TASA"}),
+        ("leer_prospecto", {"id_documento": "17656-23704-022-29a947"}),
         ("listar_normas", {"texto": "mercado de valores"}),
         ("describir_norma", {"documento": "norma-633"}),
         ("buscar_en_normas", {"consulta": "tarjetas de crédito", "documento": "norma-633"}),

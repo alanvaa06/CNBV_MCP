@@ -369,6 +369,24 @@ def emisoras_reporte(
         _mostrar(r, imprimir)
 
 
+@emisoras.command("fondos")
+def emisoras_fondos(
+    fondo: Annotated[str | None, typer.Argument(help="Clave de pizarra, nombre o id.")] = None,
+    descargar: Annotated[str | None, typer.Option(help="Id del documento que se guarda en la carpeta actual.")] = None,
+    limite: Limite = 20,
+) -> None:
+    """Prospectos y documentos clave de los fondos de inversión."""
+    with _cliente() as cnbv:
+        if descargar:
+            origen = cnbv.fondos.archivo(descargar)
+            shutil.copyfile(origen, origen.name)
+            _salida.print(origen.name, markup=False)
+            return
+        r = cnbv.fondos.documentos(fondo, limite=limite)
+        filas = [(d.id, d.fecha, d.fondo, d.tipo.split(" final")[0], d.nombre) for d in r.documentos]
+        _mostrar(r, lambda: _tabla(("Id", "Fecha", "Fondo", "Tipo", "Nombre"), filas, f"{r.pagina.total} en total"))
+
+
 # ── normatividad ──
 
 
@@ -422,6 +440,8 @@ def normas_leer(
 
 # ── servidores ──
 
+_LOCALES = ["127.0.0.1", "localhost"]
+
 
 @app.command()
 def api(
@@ -431,11 +451,16 @@ def api(
     """Inicia la API REST."""
     try:
         import uvicorn
+        from starlette.middleware.trustedhost import TrustedHostMiddleware
 
         from cnbv.api import crear_api
     except ImportError as error:
         raise _falta("api", error) from None
-    uvicorn.run(crear_api(), host=direccion, port=puerto)
+    servidor = crear_api()
+    if direccion in _LOCALES:
+        # Así una página web ajena no puede usar la API de quien la visita. El SDK de MCP ya hace lo mismo.
+        servidor.add_middleware(TrustedHostMiddleware, allowed_hosts=_LOCALES)
+    uvicorn.run(servidor, host=direccion, port=puerto)
 
 
 @app.command()

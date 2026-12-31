@@ -23,6 +23,7 @@ archivo y en proporción en otro). Un analista tarda días; un modelo de lenguaj
 | **Datos** | Situación financiera, resultados, capital, morosidad, reservas, operación y crédito a detalle de 13 sectores | Archivos masivos `minfo` |
 | **Publicaciones** | Catálogo de boletines y series en Excel/PDF desde 1997, con lectura de hojas | Portafolio de Información |
 | **Emisoras** | Emisoras, envíos al público, adjuntos, estados financieros XBRL y valores inscritos | STIV |
+| **Fondos** | Prospectos y documentos de información clave de los fondos de inversión | STIV |
 | **Normatividad** | Leyes, disposiciones, circulares, anexos y resoluciones; búsqueda y lectura por artículo | www.cnbv.gob.mx |
 | **Registro** | Padrón de entidades supervisadas, sanciones y glosario | PES, Sanciones, Portafolio |
 
