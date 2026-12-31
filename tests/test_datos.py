@@ -93,6 +93,67 @@ def test_valores_contradictorios_quedan_sin_dato_y_a_la_vista(cnbv: CNBV) -> Non
     assert serie.puntos[0].publicados == [23_737_238.0, 26_366_063.0]
 
 
+CAPITALIZACION = {
+    "catalogo_conceptos_040C.csv": (
+        b"sector,tema,orden_tema,id,descripcion,indicador,orden\n"
+        b"40,Indicadores,1,4021750,ICAP,1,1\n"
+        b"40,Capital,2,4030182,Capital neto,0,1\n"
+        b"40,Capital,2,4030190,Capital neto,0,2\n"
+        b"40,Capital,2,4030200,Capital discontinuado,0,3\n"
+    ),
+    "catalogo_instituciones_040C.csv": (
+        b"sector,institucion,descripcion,orden\n40,65,G-7,1\n40,040012,BBVA,2\n40,040072,Banorte,3\n"
+    ),
+    "40C_datos.csv": (
+        b'concepto,"institucion",fecha,SaldoSE\n'
+        b'4030182,"040012",202609,10\n4030182,"040012",202610,20\n4030182,"040072",202610,5\n'
+        b'4030182,"65",202610,1\n4030182,"65",202610,2\n4030182,"65",202610,4\n'
+        b'4030182,"",202610,99\n'
+        b'4021750,"040012",202610,18.5\n4021750,"040012",202610,19.5\n'
+        b'4030200,"040012",202609,7\n'
+    ),
+}
+
+
+@pytest.fixture
+def capitalizacion(cnbv: CNBV, sitio: SitioCNBV) -> str:
+    """Un conjunto sin tipo de saldo: esa parte de la llave está vacía en todos sus renglones."""
+    sitio.publicar(INSUMOS + "CSV/CDATOS/40_C/sh_datos_csv_40_C.zip", comprimir(CAPITALIZACION))
+    return "banca_multiple.capitalizacion"
+
+
+def test_los_repetidos_se_unen_aunque_parte_de_la_llave_este_vacia(cnbv: CNBV, capitalizacion: str) -> None:
+    cnbv.datos.sincronizar(capitalizacion)
+    filas = duckdb.sql(
+        "SELECT concepto, institucion, periodo, valor, renglones, publicados"
+        f" FROM '{cnbv.datos.archivo(capitalizacion)}' WHERE renglones > 1 OR institucion IN ('65') ORDER BY ALL"
+    ).fetchall()
+    assert filas == [
+        ("4021750", "040012", 202610, None, 2, [18.5, 19.5]),  # Un índice no se suma: es una contradicción.
+        ("4030182", "65", 202610, 7.0, 3, [1.0, 2.0, 4.0]),
+    ]
+    assert cnbv.datos.conjunto(capitalizacion).renglones == 7
+
+
+def test_un_valor_sin_institucion_no_se_atribuye_a_nadie(cnbv: CNBV, capitalizacion: str) -> None:
+    r = cnbv.datos.comparar(capitalizacion, "4030182")
+    assert [(p.institucion.nombre, p.valor) for p in r.instituciones] == [("BBVA", 20), ("Banorte", 5)]
+    assert "sin institución" in cnbv.datos.conjunto(capitalizacion).advertencias[0]
+
+
+def test_los_conceptos_dicen_hasta_cuando_tienen_datos(cnbv: CNBV, capitalizacion: str) -> None:
+    conceptos = {c.id: c for c in cnbv.datos.conceptos(capitalizacion).conceptos}
+    assert conceptos["4030182"].ultimo_periodo == "2026-10"
+    assert conceptos["4030190"].ultimo_periodo is None
+    # Entre dos conceptos con el mismo nombre se elige el que sí trae valores.
+    assert cnbv.datos.comparar(capitalizacion, "capital neto").concepto.id == "4030182"
+    # Sin periodo se usa el último que tiene el concepto, y se avisa que no es el más reciente del conjunto.
+    r = cnbv.datos.comparar(capitalizacion, "capital discontinuado")
+    assert (r.periodo, r.con_dato) == ("2026-09", 1)
+    assert "solo tiene datos hasta 2026-09" in r.notas[0]
+    assert "no publica valores" in cnbv.datos.comparar(capitalizacion, "4030190").notas[0]
+
+
 def test_lee_latin_1_y_quita_la_sangria_del_catalogo(cnbv: CNBV) -> None:
     conceptos = {c.id: c for c in cnbv.datos.conceptos(UNIONES).conceptos}
     revaluacion = conceptos["160102000000"]

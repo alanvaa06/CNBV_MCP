@@ -61,6 +61,8 @@ class Concepto(Modelo):
     naturaleza: str = Field(
         description="saldo, acumulado_en_el_ejercicio (suma desde enero), movimiento, insumo, existencia o indicador"
     )
+    primer_periodo: str | None = None
+    ultimo_periodo: str | None = Field(None, description="Nulo si está en el catálogo pero nunca trae valores")
 
 
 class Institucion(Modelo):

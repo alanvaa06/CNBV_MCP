@@ -315,7 +315,7 @@ class Datos:
             conjunto=c.id,
             series=series,
             sin_datos=sin_datos,
-            notas=_notas_series(c, elegidos, saldo, flujo_mensual),
+            notas=_notas_series(c, manifiesto, elegidos, saldo, flujo_mensual),
             fuente=_fuentes(c, manifiesto)[0],
         )
 
@@ -330,7 +330,7 @@ class Datos:
         limite: int = 20,
         filtros: Mapping[str, str] | None = None,
     ) -> Comparacion:
-        """Ordena a las instituciones por el valor de un concepto en un periodo.
+        """Ordena a las instituciones por el valor de un concepto en un periodo; si se omite, el último con dato.
 
         Los totales del sector y de grupos se devuelven aparte: no compiten por un lugar.
         """
@@ -338,7 +338,8 @@ class Datos:
         catalogo = self._catalogo(c.id, manifiesto.huella)
         elegido = _resolver_concepto(concepto, catalogo, c.id)
         saldo = _tipo_saldo(c, tipo_saldo)
-        cuando = leer_periodo(periodo) if periodo else manifiesto.periodo_final
+        ultimo = leer_periodo(elegido.ultimo_periodo) if elegido.ultimo_periodo else manifiesto.periodo_final
+        cuando = leer_periodo(periodo) if periodo else ultimo
         if cuando not in manifiesto.periodos:
             raise _periodo_ausente(cuando, manifiesto)
         parametros: dict[str, Any] = {"concepto": elegido.id, "periodo": cuando}
@@ -358,7 +359,8 @@ class Datos:
         columnas = "".join(f", {d}" for d in c.dimensiones)
         filas = self._sql(
             f"SELECT institucion, valor{columnas} FROM {self._tabla(manifiesto)}"
-            f" WHERE concepto = $concepto AND periodo = $periodo AND valor IS NOT NULL{condicion}"
+            " WHERE concepto = $concepto AND periodo = $periodo AND valor IS NOT NULL AND institucion IS NOT NULL"
+            f"{condicion}"
             f" ORDER BY valor {'ASC' if ascendente else 'DESC'}, institucion",
             parametros,
         )
@@ -383,7 +385,7 @@ class Datos:
             agregados=_posiciones(totales, catalogo),
             con_dato=len(propias),
             sin_dato=len(en_catalogo - {f[0] for f in propias}),
-            notas=_notas_series(c, [elegido], saldo, False),
+            notas=_notas_series(c, manifiesto, [elegido], saldo, False),
             fuente=_fuentes(c, manifiesto)[0],
         )
 
@@ -523,25 +525,30 @@ class Datos:
     def _leer_catalogo(self, id_: str, huella: str) -> _Catalogo:
         manifiesto = self._vigente(id_, huella)
         datos = self._tabla(manifiesto)
+        cobertura = {
+            f[0]: {"primer_periodo": escribir_periodo(f[1]), "ultimo_periodo": escribir_periodo(f[2])}
+            for f in self._sql(f"SELECT concepto, min(periodo), max(periodo) FROM {datos} GROUP BY 1 ORDER BY 1")
+        }
         conceptos = {
-            f[0]: Concepto(id=f[0], descripcion=f[1], ruta=f[2], tema=f[3], unidad=f[4], naturaleza=f[5])
+            f[0]: Concepto(
+                id=f[0], descripcion=f[1], ruta=f[2], tema=f[3], unidad=f[4], naturaleza=f[5], **cobertura.get(f[0], {})
+            )
             for f in self._sql(
                 f"SELECT id, descripcion, ruta, tema, unidad, naturaleza FROM {self._tabla(manifiesto, 'conceptos')}"
                 " ORDER BY orden"
             )
         }
-        for (clave,) in self._sql(f"SELECT DISTINCT concepto FROM {datos} ORDER BY 1"):
-            conceptos.setdefault(
-                clave,
-                Concepto(
+        for clave, periodos in cobertura.items():
+            if clave not in conceptos:
+                conceptos[clave] = Concepto(
                     id=clave,
                     descripcion=_SIN_DESCRIPCION,
                     ruta=_SIN_DESCRIPCION,
                     tema="Sin tema",
                     unidad="desconocida",
                     naturaleza="desconocida",
-                ),
-            )
+                    **periodos,
+                )
         instituciones = {
             f[0]: Institucion(
                 id=f[0],
@@ -554,7 +561,7 @@ class Datos:
                 SELECT coalesce(i.id, d.id), i.nombre, i.es_agregado, d.primero, d.ultimo
                 FROM {self._tabla(manifiesto, "instituciones")} i
                 FULL JOIN (SELECT institucion AS id, min(periodo) AS primero, max(periodo) AS ultimo
-                           FROM {datos} GROUP BY 1) d ON d.id = i.id
+                           FROM {datos} WHERE institucion IS NOT NULL GROUP BY 1) d ON d.id = i.id
                 ORDER BY i.orden NULLS LAST, 1
             """)
         }
@@ -612,11 +619,11 @@ def _resolver_concepto(pedido: str, catalogo: _Catalogo, conjunto: str) -> Conce
     if concepto := catalogo.conceptos.get(pedido.strip().lstrip("0")):
         return concepto
     todos = catalogo.conceptos.values()
-    candidatos = (
-        [c for c in todos if normalizar(c.descripcion) == normalizar(pedido)]
-        or [c for c in todos if esencia(c.descripcion) == esencia(pedido)]
-        or _buscar_conceptos(pedido, todos)
-    )
+    homonimos = [c for c in todos if normalizar(c.descripcion) == normalizar(pedido)] or [
+        c for c in todos if esencia(c.descripcion) == esencia(pedido)
+    ]
+    # Entre conceptos con el mismo nombre no estorban los que nunca han traído un valor.
+    candidatos = [c for c in homonimos if c.ultimo_periodo] or homonimos or _buscar_conceptos(pedido, todos)
     if len(candidatos) == 1:
         return candidatos[0]
     if candidatos:
@@ -748,9 +755,17 @@ def _desacumular(
 
 
 def _notas_series(
-    c: ConjuntoSeries, conceptos: Sequence[Concepto], saldo: str | None, flujo_mensual: bool
+    c: ConjuntoSeries, manifiesto: Manifiesto, conceptos: Sequence[Concepto], saldo: str | None, flujo_mensual: bool
 ) -> list[str]:
     notas: list[str] = []
+    final = escribir_periodo(manifiesto.periodo_final)
+    for k in conceptos:
+        if k.ultimo_periodo is None:
+            notas.append(f"«{k.descripcion}» ({k.id}) está en el catálogo, pero la CNBV no publica valores.")
+        elif k.ultimo_periodo < final:
+            notas.append(
+                f"«{k.descripcion}» ({k.id}) solo tiene datos hasta {k.ultimo_periodo}; el conjunto llega a {final}."
+            )
     if saldo and len(c.tipos_saldo) > 1:
         notas.append(f"Tipo de saldo {saldo}: {c.tipos_saldo[saldo]}.")
     if any(k.naturaleza == ACUMULADO for k in conceptos) and not flujo_mensual:

@@ -31,7 +31,7 @@ from cnbv.transporte import ArchivoRemoto, MetadatosArchivo, Transporte
 
 bitacora = logging.getLogger("cnbv.datos")
 
-VERSION_ESQUEMA = 1
+VERSION_ESQUEMA = 2
 """Se incrementa cuando cambia la forma de guardar, para rehacer lo que ya está en disco."""
 
 _MAXIMO_MIEMBRO = 4 * 1024**3
@@ -246,11 +246,13 @@ def _ingerir_series(
                min(valor) = max(valor) AS iguales
         FROM crudo GROUP BY {llaves} HAVING count(*) > 1
     """)
+    # Parte de la llave puede venir vacía, y en SQL un vacío no es igual a otro: «=» dejaría pasar esas repetidas.
+    misma_llave = " AND ".join(f"r.{x} IS NOT DISTINCT FROM c.{x}" for x in llaves.split(", "))
     suma = _literal(conjunto.duplicados) + " = 'sumar' AND coalesce(c.unidad IN ('pesos', 'número'), true)"
     con.execute(f"""
         COPY (
             SELECT {llaves}, valor, 1::USMALLINT AS renglones, NULL::DOUBLE[] AS publicados
-            FROM crudo ANTI JOIN repetidos USING ({llaves})
+            FROM crudo c WHERE NOT EXISTS (SELECT 1 FROM repetidos r WHERE {misma_llave})
             UNION ALL
             SELECT {", ".join("r." + x for x in llaves.split(", "))},
                    CASE WHEN {suma} THEN suma WHEN iguales THEN publicados[1] END,
@@ -264,6 +266,9 @@ def _ingerir_series(
     con.execute(f"COPY instituciones TO {_literal(str(salida / 'instituciones.parquet'))}")
 
     datos = f"read_parquet({_literal(str(salida / 'datos.parquet'))})"
+    (sin_institucion,) = _uno(con, f"SELECT count(*) FROM {datos} WHERE institucion IS NULL")
+    if sin_institucion:
+        advertencias.append(f"{sin_institucion} valores vienen sin institución: no se atribuyen a ninguna.")
     for tabla, columna, nombre in (
         ("conceptos", "concepto", "conceptos"),
         ("instituciones", "institucion", "instituciones"),

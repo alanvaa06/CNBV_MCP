@@ -23,7 +23,7 @@ from pydantic import Field
 
 from cnbv._version import __version__
 from cnbv.cliente import CNBV
-from cnbv.datos.modelos import ConjuntoDetalle, PosicionInstitucion
+from cnbv.datos.modelos import Concepto, ConjuntoDetalle, PosicionInstitucion
 from cnbv.emisoras.modelos import (
     ContenidoEnvio,
     DetalleEnvio,
@@ -248,7 +248,7 @@ class Herramientas:
         datos = self._cnbv.datos
         if lista == "conceptos":
             c = datos.conceptos(conjunto, texto, limite=limite, desplazamiento=desplazamiento)
-            elementos = [Elemento(clave=x.id, nombre=x.ruta, detalle=f"{x.tema}, {x.unidad}") for x in c.conceptos]
+            elementos = [Elemento(clave=x.id, nombre=x.ruta, detalle=_detalle(x)) for x in c.conceptos]
             return Exploracion(conjunto=c.conjunto, elementos=elementos, pagina=c.pagina)
         if lista == "instituciones":
             i = datos.instituciones(conjunto, texto, limite=limite, desplazamiento=desplazamiento)
@@ -320,7 +320,7 @@ class Herramientas:
         self,
         conjunto: Conjunto,
         concepto: Annotated[str, Field(description="Clave o nombre")],
-        periodo: Annotated[str | None, Field(description="AAAA-MM; si se omite, el más reciente")] = None,
+        periodo: Annotated[str | None, Field(description="AAAA-MM; si se omite, el último con dato")] = None,
         ascendente: Annotated[bool, Field(description="De menor a mayor")] = False,
         limite: Annotated[int, Field(ge=1, le=200)] = 20,
         tipo_saldo: Annotated[str | None, Field(description="Clave de tipo de saldo; ver describir_conjunto")] = None,
@@ -720,6 +720,11 @@ def crear_servidor(cnbv: CNBV | None = None, *, superficies: Iterable[str] | Non
             return herramientas.buscar_conjuntos().model_dump_json(exclude_defaults=True)
 
     return servidor
+
+
+def _detalle(concepto: Concepto) -> str:
+    cobertura = f"{concepto.primer_periodo} a {concepto.ultimo_periodo}" if concepto.ultimo_periodo else "sin valores"
+    return f"{concepto.tema}, {concepto.unidad}, {cobertura}"
 
 
 def _indice(divisiones: Sequence[Division]) -> list[str]:

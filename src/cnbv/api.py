@@ -524,6 +524,11 @@ def crear_api(cnbv: CNBV | None = None) -> FastAPI:
         titulo = "No existe esa ruta" if error.status_code == 404 else "Error"
         return _problema("http", titulo, error.status_code, str(error.detail), "Consulta /docs.", None)
 
+    @app.exception_handler(Exception)
+    async def error_imprevisto(_: Request, error: Exception) -> JSONResponse:
+        # El detalle queda en la bitácora del servidor: puede traer rutas del equipo.
+        return _problema("interno", "Error interno", 500, f"Falla no prevista ({type(error).__name__}).", None, None)
+
     return app
 
 
