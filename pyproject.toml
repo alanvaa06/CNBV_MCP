@@ -76,6 +76,7 @@ ignore = ["RUF001", "RUF002", "RUF003", "RUF012", "S101"]
 "tests/*" = ["S", "ARG", "PT011"]
 # El SQL se arma solo con nombres del catálogo del paquete; los valores del usuario van como parámetros.
 "src/cnbv/datos/{ingesta,servicio}.py" = ["S608"]
+"src/cnbv/normatividad/indice.py" = ["S608"]
 
 [tool.ruff.format]
 skip-magic-trailing-comma = true
