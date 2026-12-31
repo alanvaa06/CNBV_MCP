@@ -51,7 +51,8 @@ a tres cifras son agregados que calcula la CNBV y nunca se mezclan con instituci
 - Enero de 2022 (IFRS 9) cambia el catálogo de cuentas de `analisis`; `series` ya viene homologado.
 - Hay conceptos en los catálogos que nunca traen valores; el paquete dice hasta cuándo tiene datos cada uno.
 - `banca_multiple.capitalizacion` trae 8 valores sin institución: se conservan, pero no se atribuyen a nadie.
-- `comercial.municipio` suma 4.6 % menos que `comercial.tipo_cartera` en octubre de 2026. La CNBV no explica la diferencia.
+- Los archivos por municipio suman menos que los demás: el comercial, 4.6 % en octubre de 2026; el de consumo, 10 % en
+  agosto. La CNBV no explica la diferencia. El de vivienda sí cuadra.
 - `acreditados` no se suma entre bancos ni productos: una persona cuenta en cada uno.
 - Los datos de instituciones de tecnología financiera terminan en diciembre de 2023.
 - La captación de SOFIPOS de junio de 2026 en `genero.ahorro_popular_captacion` parece errónea en el origen; se
@@ -98,8 +99,10 @@ podrían tener datos personales: el paquete no las consulta.
 ## Cuadres comprobados
 
 - **Contra el archivo original.** Un lector distinto al del paquete (PyArrow) contó los renglones y sumó los valores de
-  cada archivo. Coinciden con lo guardado: 196 millones de renglones.
+  cada uno de los 86 conjuntos. Coinciden con lo guardado, salvo los subtotales que el paquete descarta a propósito
+  para no sumar dos veces.
 - **Contra los totales de la CNBV.** La suma de instituciones es igual al total del sector en todos los meses de banca
   múltiple (311), banca de desarrollo (189), SOFOMES (176), casas de bolsa (130) y SOFIPOS (118).
 - **Entre archivos.** El crédito comercial de octubre de 2026 suma 7,221.8 mil millones por tipo de cartera y crédito a
-  crédito; el de vivienda, 1,605.9 en los tres archivos que lo publican.
+  crédito; el de vivienda, 1,605.9 en los tres archivos que lo publican; el de consumo de agosto, 2,401.7 en los dos
+  que no desglosan municipio.

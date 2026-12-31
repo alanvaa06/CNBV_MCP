@@ -420,7 +420,11 @@ CONSUMO = (
         razones=(_IMOR, _TASA, _COBERTURA),
         periodicidad="bimestral",
         descarga_mb=29,
-        notas=(_NOTA_DETALLE,),
+        notas=(
+            _NOTA_DETALLE,
+            "Suma menos que los demás archivos de cartera de consumo (10 % menos en agosto de 2026) y la CNBV no"
+            " explica la diferencia. Para totales usa consumo.historico.",
+        ),
     ),
 )
 
