@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:link="http://www.xbrl.org/2003/linkbase"
+  xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xbrli="http://www.xbrl.org/2003/instance"
+  xmlns:p="http://taxonomiasxbrl.cnbv.gob.mx/prueba" targetNamespace="http://taxonomiasxbrl.cnbv.gob.mx/prueba">
+  <xsd:annotation><xsd:appinfo>
+    <link:roleType roleURI="http://prueba/rol/210000" id="rol_210000">
+      <link:definition>[210000] Estado de situación financiera</link:definition>
+    </link:roleType>
+    <link:roleType roleURI="http://prueba/rol/610000" id="rol_610000">
+      <link:definition>[610000] Estado de cambios en el capital</link:definition>
+    </link:roleType>
+    <link:linkbaseRef xlink:type="simple" xlink:href="pre.xml" xlink:arcrole="http://www.w3.org/1999/xlink/properties/linkbase"/>
+    <link:linkbaseRef xlink:type="simple" xlink:href="lab_es.xml" xlink:arcrole="http://www.w3.org/1999/xlink/properties/linkbase"/>
+    <link:linkbaseRef xlink:type="simple" xlink:href="def_dim.xml" xlink:arcrole="http://www.w3.org/1999/xlink/properties/linkbase"/>
+    <link:linkbaseRef xlink:type="simple" xlink:href="https://ejemplo.com/ajeno.xml" xlink:arcrole="http://www.w3.org/1999/xlink/properties/linkbase"/>
+  </xsd:appinfo></xsd:annotation>
+  <xsd:element name="Situacion" id="p_Situacion" abstract="true"/>
+  <xsd:element name="Activos" id="p_Activos"/>
+  <xsd:element name="Vacio" id="p_Vacio" abstract="true"/>
+  <xsd:element name="Intangibles" id="p_Intangibles"/>
+  <xsd:element name="Cambios" id="p_Cambios" abstract="true"/>
+  <xsd:element name="Eje" id="p_Eje" abstract="true"/>
+  <xsd:element name="Utilidades" id="p_Utilidades" abstract="true"/>
+  <xsd:element name="Capital" id="p_Capital"/>
+  <xsd:element name="Utilidad" id="p_Utilidad"/>
+  <xsd:element name="Nota" id="p_Nota"/>
+</xsd:schema>

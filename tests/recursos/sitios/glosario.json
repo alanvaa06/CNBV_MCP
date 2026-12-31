@@ -1,0 +1,70 @@
+{
+ "value": [
+  {
+   "FileSystemObjectType": 0,
+   "Id": 78,
+   "Title": "Actividad Crediticia",
+   "Significado": "<div class=\"ExternalClass7DA3CDC275D049C598D830AC391C29E3\">Significa la colocación de los recursos tanto propios como captados de terceros, mediante operaciones de préstamo, descuento, asunción de riesgos crediticios, aval y otro tipo de garantías o créditos en su más amplio sentido, así como cualquier operación bancaria que genere o pueda generar un derecho de crédito a favor de las Instituciones, respecto del cual exista un riesgo de incumplimiento.</div>",
+   "SectorText": "Banca Múltiple",
+   "ID": 78,
+   "Modified": "2017-05-08T19:02:49Z",
+   "Created": "2015-12-10T06:09:44Z",
+   "Attachments": false
+  },
+  {
+   "FileSystemObjectType": 0,
+   "Id": 79,
+   "Title": "Activos Ponderados Sujetos a Riesgo Totales",
+   "Significado": "<div class=\"ExternalClassDD83B1C24DDC4D348C478AA569F7689B\">Al resultado de sumar los activos ponderados sujetos a riesgo de crédito previstos en el Capítulo III del Título Primero Bis; las posiciones ponderadas equivalentes sujetas a riesgo de mercado a que se refiere el Capítulo IV del Título Primero Bis y los activos ponderados equivalentes sujetos a Riesgo Operacional conforme a lo establecido en el Capítulo V del Título Primero Bis.</div>",
+   "SectorText": "Banca Múltiple",
+   "ID": 79,
+   "Modified": "2017-05-08T19:02:50Z",
+   "Created": "2015-12-10T06:09:44Z",
+   "Attachments": false
+  },
+  {
+   "FileSystemObjectType": 0,
+   "Id": 80,
+   "Title": "Administración Integral de Riesgos",
+   "Significado": "<div class=\"ExternalClassC6B56DD969844C0A839DB58FBE5F1484\">El conjunto de objetivos, políticas, procedimientos y acciones que se llevan a cabo para identificar, medir, vigilar, limitar, controlar, informar y revelar los distintos riesgos a que se encuentran expuestas las Instituciones, así como sus Subsidiarias Financieras.</div>",
+   "SectorText": "Banca Múltiple",
+   "ID": 80,
+   "Modified": "2017-05-08T19:02:50Z",
+   "Created": "2015-12-10T06:09:44Z",
+   "Attachments": false
+  },
+  {
+   "FileSystemObjectType": 0,
+   "Id": 125,
+   "Title": "Índice de Capitalización desglosado:",
+   "Significado": "<div class=\"ExternalClass5B901B1FFEE64667B1D2BDA9CD5392D6\"><p>Índice de Capitalización = Capital Neto / Activos Ponderados Sujetos a Riesgo <br>Totales.<br>(1) = Capital Básico 1 / Activos Ponderados Sujetos a Riesgo Totales.<br>(2) = (Capital Básico 1 + Capital Básico 2) / Activos Ponderados Sujetos a Riesgo Totales.</p></div>",
+   "SectorText": "Banca Múltiple",
+   "ID": 125,
+   "Modified": "2017-05-08T19:03:51Z",
+   "Created": "2015-12-10T06:12:45Z",
+   "Attachments": false
+  },
+  {
+   "FileSystemObjectType": 0,
+   "Id": 127,
+   "Title": "Índice de Morosidad (IMOR",
+   "Significado": "<div class=\"ExternalClass03A5C77ED7D24CAD887F66104021F29A\"><p>(Cartera Vencida / Cartera Total) *100&#160; <br>Objetivo&#58; Medir el porcentaje de créditos en riesgo en relación a la cartera de crédito&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <br>total de la Entidad.<br>Fórmula&#58;&#160;&#160;&#160;&#160;&#160;&#160;&#160; a<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; b<br>Cuentas&#58;&#160;&#160;&#160;&#160;&#160;&#160; a= Cartera vencida.<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; b= Cartera de crédito total. <br>Meta&#58;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; &lt;= 10%</p></div>",
+   "SectorText": "Banca Múltiple",
+   "ID": 127,
+   "Modified": "2017-05-08T19:03:51Z",
+   "Created": "2015-12-10T06:12:45Z",
+   "Attachments": false
+  },
+  {
+   "FileSystemObjectType": 0,
+   "Id": 158,
+   "Title": "Reglas de Capitalización",
+   "Significado": "<div class=\"ExternalClassC01A5427E8A44F868CA59DD62BBED64A\">A las disposiciones contenidas en el Título Primero Bis de las presentes disposiciones.</div>",
+   "SectorText": "Banca Múltiple",
+   "ID": 158,
+   "Modified": "2017-05-08T19:03:52Z",
+   "Created": "2015-12-10T06:12:50Z",
+   "Attachments": false
+  }
+ ]
+}

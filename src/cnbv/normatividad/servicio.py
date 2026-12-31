@@ -16,7 +16,7 @@ from cnbv import sharepoint
 from cnbv.cache import Cache
 from cnbv.configuracion import Configuracion
 from cnbv.documentos import texto_de_pdf
-from cnbv.errores import DatosNoSincronizados, NoEncontrado, ParametroInvalido
+from cnbv.errores import DatosNoSincronizados, ErrorCNBV, NoEncontrado, ParametroInvalido
 from cnbv.modelos import Fuente, Pagina
 from cnbv.normatividad.busqueda import Ordenado, Termino, expresion, extracto, interpretar, ordenar
 from cnbv.normatividad.indice import DocumentoIndexado, Indice, SeccionIndexada
@@ -199,7 +199,11 @@ class Normatividad:
     # ── índice local ──
 
     def sincronizar(self, *, coleccion: str = "norma", forzar: bool = False) -> EstadoIndice:
-        """Descarga las normas nuevas o modificadas y las indexa. Las normas vigentes pesan unos 60 MB."""
+        """Descarga las normas nuevas o modificadas y las indexa. Las normas vigentes pesan unos 60 MB.
+
+        Un documento que falla no detiene a los demás: queda en `fallidas`. Si no se pudo ninguno, lanza el error.
+        """
+        fallidas: list[str] = []
         with self._candado:
             catalogo, consultado = self._catalogo(coleccion)
             indexados = self._indice.documentos()
@@ -213,8 +217,15 @@ class Normatividad:
             with ThreadPoolExecutor(6) as hilos:
                 descargas = {hilos.submit(self._descargar, n): n for n in pendientes}
                 for hecha in as_completed(descargas):
-                    self._indexar(descargas[hecha], hecha.result(), consultado)
-        return self.estado()
+                    norma = descargas[hecha]
+                    try:
+                        self._indexar(norma, hecha.result(), consultado)
+                    except ErrorCNBV as error:
+                        if len(fallidas) + 1 == len(pendientes):
+                            raise
+                        bitacora.warning("%s no se pudo indexar: %s", norma["id"], error)
+                        fallidas.append(f"{norma['id']} ({norma['titulo']}): {error.mensaje}")
+        return self.estado().model_copy(update={"fallidas": sorted(fallidas)})
 
     def estado(self) -> EstadoIndice:
         indexados = self._indice.documentos()
@@ -377,15 +388,17 @@ class Normatividad:
     def _al_dia(self) -> int:
         """Prepara la búsqueda en todo el acervo. Devuelve cuántas normas publicadas quedan fuera o atrasadas."""
         publicadas, _ = self._catalogo("norma")
-        indexadas = self._indice.documentos()
-        pendientes = [n for i, n in publicadas.items() if i not in indexadas or indexadas[i].huella != n["huella"]]
-        if not pendientes:
-            return 0
+
+        def revisar() -> tuple[list[dict[str, Any]], int]:
+            indexadas = self._indice.documentos()
+            atrasadas = [n for i, n in publicadas.items() if i not in indexadas or indexadas[i].huella != n["huella"]]
+            return atrasadas, sum(n["id"] not in indexadas for n in atrasadas)
+
+        pendientes, faltan = revisar()
         pesan = sum(n["bytes"] for n in pendientes) / 1e6
-        if pesan <= self._automatica_mb:
+        if pendientes and pesan <= self._automatica_mb:
             self.sincronizar()
-            return 0
-        faltan = sum(n["id"] not in indexadas for n in pendientes)
+            pendientes, faltan = revisar()
         # Con unas cuantas normas nuevas por bajar la búsqueda sigue siendo útil; con el índice casi vacío, engaña.
         if faltan > len(publicadas) / 10:
             raise DatosNoSincronizados(

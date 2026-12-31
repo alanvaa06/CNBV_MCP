@@ -1,0 +1,9 @@
+"sector","idtema","idconcepto","descripcion","nivel","indicador","orden"
+40,1,40100001,"Activo",1,0,1
+40,1,40100045,"Efectivo y equivalentes de efectivo",2,0,2
+40,1,40100046,"Caja",3,0,3
+40,2,40100013,"Resultado neto",1,0,447
+40,5,40200017,"Índice de morosidad (IMOR) cartera de crédito total",1,1,451
+40,5,40200033,"Índice de morosidad ajustado (IMORA) cartera de crédito total",1,1,473
+40,5,40200002,"ROE",1,1,582
+40,8,40200015,"Resultado neto (Suma flujo 12 meses)",1,0,585

@@ -12,6 +12,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
+import duckdb
 import typer
 from pydantic import BaseModel
 from rich.console import Console
@@ -21,7 +22,7 @@ from cnbv._version import __version__
 from cnbv.cliente import CNBV
 from cnbv.datos.servicio import CONJUNTOS
 from cnbv.emisoras.servicio import ESTADOS_PRINCIPALES
-from cnbv.errores import ErrorCNBV
+from cnbv.errores import ErrorCNBV, ParametroInvalido
 
 app = typer.Typer(no_args_is_help=True, help="Datos públicos de la CNBV.", pretty_exceptions_enable=False)
 datos = typer.Typer(no_args_is_help=True, help="Series y tablas de las instituciones financieras.")
@@ -278,9 +279,15 @@ def datos_comparar(
 def datos_exportar(
     conjunto: str, destino: Path, tabla: Annotated[str, typer.Option(help="datos, conceptos o instituciones")] = "datos"
 ) -> None:
-    """Copia un conjunto completo en Parquet."""
+    """Copia un conjunto completo en Parquet o CSV, según la extensión del destino."""
     with _cliente() as cnbv:
-        shutil.copyfile(cnbv.datos.archivo(conjunto, tabla), destino)
+        if destino.suffix.lower() not in (".parquet", ".csv"):
+            raise ParametroInvalido(f"No se puede exportar a {destino.name!r}.", sugerencia="Usa .parquet o .csv.")
+        origen = cnbv.datos.archivo(conjunto, tabla)
+        if destino.suffix.lower() == ".parquet":
+            shutil.copyfile(origen, destino)
+        else:
+            duckdb.read_parquet(str(origen)).write_csv(str(destino), header=True)
         typer.echo(destino)
 
 

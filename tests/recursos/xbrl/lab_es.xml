@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink">
+<link:labelLink xlink:type="extended" xlink:role="http://www.xbrl.org/2003/role/link">
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Situacion" xlink:label="Situacion"/>
+<link:label xlink:type="resource" xlink:label="e_Situacion" xlink:role="http://www.xbrl.org/2003/role/label" xml:lang="es">Estado de situación financiera [sinopsis]</link:label>
+<link:labelArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/concept-label" xlink:from="Situacion" xlink:to="e_Situacion"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Activos" xlink:label="Activos"/>
+<link:label xlink:type="resource" xlink:label="e_Activos" xlink:role="http://www.xbrl.org/2003/role/label" xml:lang="es">Total de activos</link:label>
+<link:labelArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/concept-label" xlink:from="Activos" xlink:to="e_Activos"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Vacio" xlink:label="Vacio"/>
+<link:label xlink:type="resource" xlink:label="e_Vacio" xlink:role="http://www.xbrl.org/2003/role/label" xml:lang="es">Activos sin datos [sinopsis]</link:label>
+<link:labelArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/concept-label" xlink:from="Vacio" xlink:to="e_Vacio"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Intangibles" xlink:label="Intangibles"/>
+<link:label xlink:type="resource" xlink:label="e_Intangibles" xlink:role="http://www.xbrl.org/2003/role/label" xml:lang="es">Intangibles</link:label>
+<link:labelArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/concept-label" xlink:from="Intangibles" xlink:to="e_Intangibles"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Cambios" xlink:label="Cambios"/>
+<link:label xlink:type="resource" xlink:label="e_Cambios" xlink:role="http://www.xbrl.org/2003/role/label" xml:lang="es">Cambios en el capital [sinopsis]</link:label>
+<link:labelArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/concept-label" xlink:from="Cambios" xlink:to="e_Cambios"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Eje" xlink:label="Eje"/>
+<link:label xlink:type="resource" xlink:label="e_Eje" xlink:role="http://www.xbrl.org/2003/role/label" xml:lang="es">Componentes del capital [eje]</link:label>
+<link:labelArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/concept-label" xlink:from="Eje" xlink:to="e_Eje"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Utilidades" xlink:label="Utilidades"/>
+<link:label xlink:type="resource" xlink:label="e_Utilidades" xlink:role="http://www.xbrl.org/2003/role/label" xml:lang="es">Utilidades acumuladas [miembro]</link:label>
+<link:labelArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/concept-label" xlink:from="Utilidades" xlink:to="e_Utilidades"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Capital" xlink:label="Capital"/>
+<link:label xlink:type="resource" xlink:label="e_Capital" xlink:role="http://www.xbrl.org/2003/role/label" xml:lang="es">Capital contable</link:label>
+<link:labelArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/concept-label" xlink:from="Capital" xlink:to="e_Capital"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Utilidad" xlink:label="Utilidad"/>
+<link:label xlink:type="resource" xlink:label="e_Utilidad" xlink:role="http://www.xbrl.org/2003/role/label" xml:lang="es">Utilidad (pérdida) neta</link:label>
+<link:labelArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/concept-label" xlink:from="Utilidad" xlink:to="e_Utilidad"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Nota" xlink:label="Nota"/>
+<link:label xlink:type="resource" xlink:label="e_Nota" xlink:role="http://www.xbrl.org/2003/role/label" xml:lang="es">Nota</link:label>
+<link:labelArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/concept-label" xlink:from="Nota" xlink:to="e_Nota"/>
+<link:label xlink:type="resource" xlink:label="e_Capital" xlink:role="http://www.xbrl.org/2003/role/periodStartLabel" xml:lang="es">Capital al comienzo del periodo</link:label>
+<link:label xlink:type="resource" xlink:label="e_Capital" xlink:role="http://www.xbrl.org/2003/role/periodEndLabel" xml:lang="es">Capital al final del periodo</link:label>
+</link:labelLink>
+</link:linkbase>

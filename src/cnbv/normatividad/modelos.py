@@ -116,3 +116,4 @@ class EstadoIndice(Modelo):
     normas_publicadas: int
     bytes_en_disco: int
     actualizado: datetime | None = None
+    fallidas: list[str] = Field([], description="Normas que no se pudieron descargar o leer en esta sincronización")

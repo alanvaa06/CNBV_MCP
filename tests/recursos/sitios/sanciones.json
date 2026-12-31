@@ -1,0 +1,101 @@
+[
+ {
+  "id": 50866,
+  "obligatedSubject": "Banca Afirme, S.A., Institución de Banca Múltiple, Afirme Grupo Financiero",
+  "sector": null,
+  "subSector": "Instituciones de banca múltiple",
+  "type": "Multa (Sanción Pecuniaria)",
+  "amount": 130522.48,
+  "conduct": "LIC - No atender requerimientos de información dentro del plazo",
+  "imposedOn": "2018-12-05",
+  "publishedOn": "2019-01-15"
+ },
+ {
+  "id": 50867,
+  "obligatedSubject": "Banca Afirme, S.A., Institución de Banca Múltiple, Afirme Grupo Financiero",
+  "sector": null,
+  "subSector": "Instituciones de banca múltiple",
+  "type": "Amonestación",
+  "amount": 0,
+  "conduct": "LIC - No atender requerimientos de información dentro del plazo",
+  "imposedOn": "2018-12-05",
+  "publishedOn": "2019-01-15"
+ },
+ {
+  "id": 50868,
+  "obligatedSubject": "Banca Afirme, S.A., Institución de Banca Múltiple, Afirme Grupo Financiero",
+  "sector": null,
+  "subSector": "Instituciones de banca múltiple",
+  "type": "Multa (Sanción Pecuniaria)",
+  "amount": 37216.57,
+  "conduct": "LIC - No atender requerimientos de información dentro del plazo",
+  "imposedOn": "2018-12-05",
+  "publishedOn": "2019-01-15"
+ },
+ {
+  "id": 50869,
+  "obligatedSubject": "Banca Afirme, S.A., Institución de Banca Múltiple, Afirme Grupo Financiero",
+  "sector": null,
+  "subSector": "Instituciones de banca múltiple",
+  "type": "Amonestación",
+  "amount": 0,
+  "conduct": "LIC - No atender requerimientos de información dentro del plazo",
+  "imposedOn": "2018-12-05",
+  "publishedOn": "2019-01-15"
+ },
+ {
+  "id": 50870,
+  "obligatedSubject": "Banca Mifel, S.A., Institución de Banca Múltiple, Grupo Financiero Mifel",
+  "sector": null,
+  "subSector": "Instituciones de banca múltiple",
+  "type": "Amonestación",
+  "amount": 0,
+  "conduct": "LIC - No atender requerimientos de información dentro del plazo",
+  "imposedOn": "2018-12-07",
+  "publishedOn": "2019-01-15"
+ },
+ {
+  "id": 50871,
+  "obligatedSubject": "Banca Mifel, S.A., Institución de Banca Múltiple, Grupo Financiero Mifel",
+  "sector": null,
+  "subSector": "Instituciones de banca múltiple",
+  "type": "Multa (Sanción Pecuniaria)",
+  "amount": 29365.61,
+  "conduct": "LIC - No atender requerimientos de información dentro del plazo",
+  "imposedOn": "2018-12-07",
+  "publishedOn": "2019-01-15"
+ },
+ {
+  "id": 50988,
+  "obligatedSubject": "Banco Azteca, S.A., Institución de Banca Múltiple",
+  "sector": null,
+  "subSector": "Instituciones de banca múltiple",
+  "type": "Amonestación",
+  "amount": null,
+  "conduct": "LIC - Prevención de lavado de dinero",
+  "imposedOn": "2018-11-26",
+  "publishedOn": "2019-02-15"
+ },
+ {
+  "id": 53278,
+  "obligatedSubject": "FONDEADORA 2.0, S.A.P.I. DE C.V.",
+  "sector": null,
+  "subSector": "",
+  "type": "Multa (Sanción Pecuniaria)",
+  "amount": 13032000,
+  "conduct": "LRITF\r\n - Difundir información que induce a error, a través de medios de comunicación, para la realización de las operaciones a que se refiere la Ley para Regular las Instituciones de Tecnología Financiera",
+  "imposedOn": "2021-07-28",
+  "publishedOn": "2021-09-15"
+ },
+ {
+  "id": 53510,
+  "obligatedSubject": "INTELIGENCIA EN FINANZAS, S.A.P.I. DE C.V.",
+  "sector": null,
+  "subSector": "Instituciones de fondos pago electrónico",
+  "type": "Multa (Sanción Pecuniaria)",
+  "amount": 9141240,
+  "conduct": "LRITF\r\n - Difundir información que induce a error, a través de medios de comunicación, para la realización de las operaciones a que se refiere la Ley para Regular las Instituciones de Tecnología Financiera",
+  "imposedOn": "2021-10-28",
+  "publishedOn": "2021-11-16"
+ }
+]

@@ -1,0 +1,8 @@
+sector,tema,orden_tema,id,descripcion,indicador,orden
+85,Balance General,1,100000000000,ACTIVO,0,1000
+85,Balance General,1,110000000000,...Disponibilidades,0,2000
+85,Balance General,1,130000000000,............  Cartera vigente,0,156000
+85,Balance General,1,160100000000,......Propiedades mobiliario y equipo,0,305000
+85,Balance General,1,160102000000,.........Revaluación de propiedades mobiliario y equipo,0,317000
+85,Balance General,1,160000000000,...Propiedades mobiliario y equipo (neto),0,347000
+85,Balance General,1,400000000000,CAPITAL CONTABLE,0,578000

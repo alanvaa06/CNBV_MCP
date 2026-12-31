@@ -201,7 +201,11 @@ class Herramientas:
         texto: Annotated[str | None, Field(description="Tema, por ejemplo «vivienda» o «tarjeta de crédito»")] = None,
         sector: Annotated[str | None, Field(description=f"Uno de: {', '.join(s.id for s in SECTORES)}")] = None,
         familia: Annotated[
-            Literal["analisis", "series", "reporte", "credito", "reclamaciones", "genero"] | None, Field()
+            Literal["analisis", "series", "reporte", "credito", "reclamaciones", "genero"] | None,
+            Field(
+                description="analisis: estados financieros e indicadores; series: historia larga homologada; reporte:"
+                " reportes regulatorios; credito: cartera por acreditado; reclamaciones; genero"
+            ),
         ] = None,
     ) -> ListaConjuntos:
         """Lista los conjuntos de datos financieros disponibles (balance, resultados, indicadores, crédito, captación,
@@ -429,7 +433,7 @@ class Herramientas:
         instrumento: Annotated[
             str | None, Field(description="Tipo de valor, por ejemplo acciones, certificados bursátiles, fibra")
         ] = None,
-        solo_vigentes: bool = True,
+        solo_vigentes: Annotated[bool, Field(description="Con false incluye los cancelados")] = True,
         limite: Annotated[int, Field(ge=1, le=100)] = 25,
         desplazamiento: Desplazamiento = 0,
     ) -> ListaValores:
@@ -446,7 +450,7 @@ class Herramientas:
                 "eventos_relevantes", "eventos_corporativos", "anual", "trimestral", "mensual", "accionistas", "avisos",
                 "calificadoras",
             ] | None,
-            Field(),
+            Field(description="Los estados financieros van en trimestral y anual; si se omite, todos"),
         ] = None,
         desde: Annotated[date | None, Field(description="AAAA-MM-DD")] = None,
         hasta: Annotated[date | None, Field(description="AAAA-MM-DD")] = None,
@@ -525,7 +529,10 @@ class Herramientas:
     def listar_normas(
         self,
         texto: Annotated[str | None, Field(description="Palabras del título, o siglas como CUB, LMV o LIC")] = None,
-        coleccion: Annotated[Literal["norma", "reforma", "anexo"], Field()] = "norma",
+        coleccion: Annotated[
+            Literal["norma", "reforma", "anexo"],
+            Field(description="norma: texto vigente; reforma: resoluciones que la modifican; anexo: sus formatos"),
+        ] = "norma",
         tipo: Annotated[str | None, Field(description="Ley, Disposiciones, Circular, Acuerdo, Reglas…")] = None,
         sector: Annotated[str | None, Field(description="Por ejemplo «Emisoras» o «Sector Bancario»")] = None,
         limite: Annotated[int, Field(ge=1, le=60)] = 20,
@@ -599,14 +606,14 @@ class Herramientas:
     def buscar_sanciones(
         self,
         texto: Annotated[str | None, Field(description="Sancionado o conducta")] = None,
-        sector: str | None = None,
+        sector: Annotated[str | None, Field(description="Por ejemplo «sofipo» o «casas de bolsa»")] = None,
         tipo: Annotated[
             str | None, Field(description="Multa, Amonestación, Cancelación, Suspensión, Inhabilitación")
         ] = None,
         desde: Annotated[date | None, Field(description="AAAA-MM-DD, fecha de imposición")] = None,
         hasta: Annotated[date | None, Field(description="AAAA-MM-DD")] = None,
         monto_minimo: Annotated[float | None, Field(ge=0, description="Pesos")] = None,
-        ordenar_por: Literal["fecha", "monto"] = "fecha",
+        ordenar_por: Annotated[Literal["fecha", "monto"], Field(description="De mayor a menor")] = "fecha",
         limite: Annotated[int, Field(ge=1, le=100)] = 20,
         desplazamiento: Desplazamiento = 0,
     ) -> ListaSanciones:
@@ -624,7 +631,7 @@ class Herramientas:
         texto: Annotated[str | None, Field(description="Palabras del nombre, tema o sector")] = None,
         sector: Annotated[str | None, Field(description="Por ejemplo «Banca Múltiple»")] = None,
         tema: Annotated[str | None, Field(description="Boletines, Evaluación de Calidad, Pruebas de Estrés…")] = None,
-        ano: Annotated[int | None, Field(ge=1990, le=2100)] = None,
+        ano: Annotated[int | None, Field(ge=1990, le=2100, description="Año de la información")] = None,
         limite: Annotated[int, Field(ge=1, le=60)] = 20,
         desplazamiento: Desplazamiento = 0,
     ) -> ListaPublicaciones:

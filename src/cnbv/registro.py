@@ -84,7 +84,8 @@ class Registro:
             filas = [f for f in filas if f["sector"] in validos]
         if texto:
             clave = texto.strip()
-            filas = [f for f in filas if f["clave"] == clave.zfill(6)] if clave.isdigit() else _por_nombre(clave, filas)
+            iguales = [f for f in filas if f["clave"] in (clave, clave.zfill(6))]
+            filas = iguales if iguales or clave.isdigit() else _por_nombre(clave, filas)
         cuenta: dict[str, int] = {}
         for f in filas:
             cuenta[f["sector"]] = cuenta.get(f["sector"], 0) + 1
