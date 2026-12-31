@@ -99,4 +99,4 @@ def _desescapar(respuesta: str) -> str:
 def _nombre_seguro(nombre: str) -> str:
     """Nombre de archivo sin rutas ni caracteres problemáticos: viene de fuera."""
     limpio = re.sub(r"[^\w .()+-]", "_", PurePosixPath(nombre.replace("\\", "/")).name).strip(" .")
-    return limpio[-150:] or "adjunto"
+    return re.sub(r"\.{2,}", ".", limpio)[-150:] or "adjunto"

@@ -119,6 +119,9 @@ cnbv sincronizar banca_multiple.analisis normatividad
 
 - **Las unidades son inferidas.** Los archivos no las declaran. Se deducen de las claves y se comprobaron cruzando
   fuentes; el detalle está en [`docs/references/fuentes-cnbv.md`](docs/references/fuentes-cnbv.md).
+- **Las emisoras y los fondos tardan más.** La primera consulta de cada uno toma unos 10 segundos, porque la CNBV los
+  publica en páginas y no en archivos. Después sale de la caché.
+- **Es para un equipo, no para un sitio público.** Un proceso de la API atiende unas 40 consultas por segundo.
 - **Bancos y grupos financieros no entregan XBRL**, sino PDF. Sus cifras están en los conjuntos de datos.
 - **La búsqueda de normas es por palabras**, no por significado. Funciona mejor con los términos de la regulación.
 - **Las sanciones llegan a junio de 2025** y los datos de fintech a diciembre de 2023: hasta ahí publica la CNBV.

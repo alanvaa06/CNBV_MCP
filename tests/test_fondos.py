@@ -38,7 +38,7 @@ def test_los_ultimos_documentos_se_paginan(cnbv: CNBV, sitio: SitioCNBV) -> None
 
 def test_se_descarga_el_documento_pedido_y_no_el_primero(cnbv: CNBV, sitio: SitioCNBV) -> None:
     ruta = cnbv.fondos.archivo(DICI)
-    assert ruta.name == "documento 1..pdf"
+    assert ruta.name == "documento 1.pdf"
     assert round(ruta.stat().st_size / 1024, 2) == 1123.89
     pedidas = len(sitio.solicitudes)
     texto = cnbv.fondos.leer(DICI, maximo_caracteres=500)
