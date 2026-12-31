@@ -13,7 +13,7 @@ from lxml import etree
 from cnbv.documentos import texto_de_html
 from cnbv.emisoras.modelos import ColumnaEstado, EstadoFinanciero, RenglonEstado
 from cnbv.emisoras.taxonomia import ANALIZADOR, ROL_INICIO, EstadoXBRL, Taxonomia
-from cnbv.errores import FormatoInesperado
+from cnbv.errores import FormatoInesperado, ParametroInvalido
 
 _XBRLI = "{http://www.xbrl.org/2003/instance}"
 _XBRLDI = "{http://xbrl.org/2006/xbrldi}"
@@ -21,6 +21,9 @@ _LINK = "{http://www.xbrl.org/2003/linkbase}"
 _XLINK = "{http://www.w3.org/1999/xlink}"
 _PDF_BASE64 = "JVBERi0"
 _NULO = "{http://www.w3.org/2001/XMLSchema-instance}nil"
+
+LARGO_NOTA = 200
+"""Caracteres a partir de los cuales un texto del reporte se lee como nota."""
 
 Dimensiones = tuple[tuple[str, str], ...]
 
@@ -46,17 +49,6 @@ class Instancia:
     esquema: str
     entidad: str
     hechos: tuple[Hecho, ...]
-
-    def documentos(self) -> list[tuple[str, bytes]]:
-        """PDF que vienen dentro del reporte, codificados en base64."""
-        encontrados = []
-        for h in self.hechos:
-            if isinstance(h.valor, str) and h.valor.startswith(_PDF_BASE64):
-                try:
-                    encontrados.append((h.concepto, b64decode(h.valor)))
-                except ValueError as error:
-                    raise FormatoInesperado("El PDF incluido en el reporte está dañado.") from error
-        return encontrados
 
     def primero(self, nombre: str) -> str | None:
         """Valor del primer hecho sin dimensiones cuyo concepto termina con ese nombre."""
@@ -116,6 +108,9 @@ def _analizar(contenido: bytes) -> etree._Element:
         raiz = etree.fromstring(contenido, ANALIZADOR)
     except etree.XMLSyntaxError as error:
         raise FormatoInesperado("El adjunto no es un XBRL válido.") from error
+    # Un XBRL no lleva DTD. Sin el tope de tamaño del analizador, sus entidades podrían agotar la memoria.
+    if raiz.getroottree().docinfo.internalDTD is not None:
+        raise FormatoInesperado("El adjunto declara un DTD, y un reporte XBRL no lo usa.")
     if raiz.tag != f"{_XBRLI}xbrl":
         raise FormatoInesperado("El adjunto es un XML, pero no un reporte XBRL.")
     return raiz
@@ -164,6 +159,31 @@ def contar_hechos(instancia: Instancia, taxonomia: Taxonomia) -> dict[str, int]:
     return {e.clave: sum(por_concepto[c] for c in {c for c, _, _ in e.arbol}) for e in taxonomia.estados}
 
 
+def textos(instancia: Instancia, taxonomia: Taxonomia) -> list[tuple[str, str | bytes]]:
+    """Notas y documentos PDF que vienen dentro del reporte, con su título y en el orden de la taxonomía."""
+    por_concepto: dict[str, dict[str, Contexto]] = defaultdict(dict)
+    for h in instancia.hechos:
+        if isinstance(h.valor, str):
+            por_concepto[h.concepto].setdefault(h.valor, h.contexto)
+    encontrados: list[tuple[str, str | bytes]] = []
+    for concepto in dict.fromkeys(c for e in taxonomia.estados for c, _, _ in e.arbol):
+        valores = por_concepto.get(concepto, {})
+        for valor, contexto in valores.items():
+            titulo = taxonomia.etiqueta(concepto)
+            if len(valores) > 1:
+                detalle = [taxonomia.etiqueta(m) for _, m in contexto.dimensiones] or [str(contexto.fin)]
+                titulo += f" ({', '.join(detalle)})"
+            if valor.startswith(_PDF_BASE64):
+                try:
+                    encontrados.append((titulo, b64decode(valor)))
+                except ValueError as error:
+                    raise FormatoInesperado("El PDF incluido en el reporte está dañado.") from error
+            else:
+                encontrados.append((titulo, valor))
+    # Los textos cortos son datos de los estados: nombres, claves, «NA». Solo importan si no hay otra cosa.
+    return [t for t in encontrados if len(t[1]) >= LARGO_NOTA] or encontrados
+
+
 def armar_estado(
     instancia: Instancia,
     taxonomia: Taxonomia,
@@ -171,9 +191,13 @@ def armar_estado(
     *,
     maximo_texto: int,
     omitir_ceros: bool = False,
+    desde_columna: int = 1,
     maximo_columnas: int = 60,
 ) -> EstadoFinanciero:
-    """Acomoda los hechos de un estado: conceptos en renglones, y periodos y dimensiones en columnas."""
+    """Acomoda los hechos de un estado: conceptos en renglones, y periodos y dimensiones en columnas.
+
+    Un desglose de créditos puede tener más de mil columnas: se entregan por tramos a partir de `desde_columna`.
+    """
     conceptos = {c for c, _, _ in estado.arbol}
     # Un concepto aparece en varios estados. Aquí solo van los hechos cuyas dimensiones pertenecen a este.
     propios = [
@@ -183,29 +207,41 @@ def armar_estado(
         and h.valor is not None
         and all(eje in conceptos for eje, _ in h.contexto.dimensiones)
     ]
-    # En un estado de flujos el saldo inicial y el final son instantes: van en la columna de su periodo.
-    duraciones = {(h.contexto.inicio, h.contexto.fin) for h in propios if h.contexto.inicio}
+    # En un estado de flujos el saldo inicial y el final son instantes: van en la columna del periodo que abren o
+    # cierran, si ese periodo tiene movimientos con las mismas dimensiones.
+    duraciones: dict[Dimensiones, set[tuple[date, date]]] = defaultdict(set)
+    for h in propios:
+        if h.contexto.inicio:
+            duraciones[h.contexto.dimensiones].add((h.contexto.inicio, h.contexto.fin))
     con_rol = {(c, rol) for c, _, rol in estado.arbol}
     valores: dict[tuple[str, bool], dict[tuple[date | None, date, Dimensiones], Hecho]] = defaultdict(dict)
     columnas: set[tuple[date | None, date, Dimensiones]] = set()
     for h in propios:
         c = h.contexto
-        if c.inicio or not duraciones:
-            destinos = [((c.inicio, c.fin, c.dimensiones), False)]
-        else:
+        destinos: list[tuple[tuple[date | None, date, Dimensiones], bool]] = []
+        if c.inicio is None:
+            periodos = duraciones.get(c.dimensiones, set())
             abre = (h.concepto, ROL_INICIO) in con_rol
-            destinos = [((i, f, c.dimensiones), False) for i, f in duraciones if f == c.fin]
+            destinos = [((i, f, c.dimensiones), False) for i, f in periodos if f == c.fin]
             destinos += [
                 ((i, f, c.dimensiones), True)
-                for i, f in duraciones
-                if abre and i and i - c.fin <= timedelta(days=1) and c.fin <= i
+                for i, f in periodos
+                if abre and i - c.fin <= timedelta(days=1) and c.fin <= i
             ]
-        for columna, inicial in destinos:
+        for columna, inicial in destinos or [((c.inicio, c.fin, c.dimensiones), False)]:
             valores[h.concepto, inicial][columna] = h
             columnas.add(columna)
+    en_cero_columnas = 0
+    if omitir_ceros:
+        con_algo = {columna for fila in valores.values() for columna, h in fila.items() if h.valor != 0}
+        en_cero_columnas = len(columnas - con_algo)
+        columnas = con_algo
     orden = sorted(columnas, key=lambda x: (-x[1].toordinal(), len(x[2]), x[2], -(x[0] or x[1]).toordinal()))
-    omitidas = max(0, len(orden) - maximo_columnas)
-    orden = orden[:maximo_columnas]
+    totales = len(orden)
+    if desde_columna > max(totales, 1):
+        raise ParametroInvalido(f"El estado {estado.clave} tiene {totales} columnas; se pidió la {desde_columna}.")
+    orden = orden[desde_columna - 1 : desde_columna - 1 + maximo_columnas]
+    ultima = desde_columna - 1 + len(orden)
 
     renglones: list[RenglonEstado] = []
     recortado, en_cero = False, 0
@@ -243,7 +279,9 @@ def armar_estado(
             for i, f, d in orden
         ],
         renglones=_sin_secciones_vacias(renglones),
-        columnas_omitidas=omitidas,
+        columnas_totales=totales,
+        siguiente_columna=ultima + 1 if ultima < totales else None,
+        columnas_en_cero=en_cero_columnas,
         renglones_en_cero=en_cero,
         texto_recortado=recortado,
     )

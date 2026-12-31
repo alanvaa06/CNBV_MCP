@@ -6,6 +6,7 @@ import hashlib
 import io
 import logging
 import re
+import secrets
 import zipfile
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
@@ -27,11 +28,11 @@ from cnbv.datos.lectura import (
 )
 from cnbv.errores import FormatoInesperado, LimiteExcedido
 from cnbv.texto import normalizar
-from cnbv.transporte import ArchivoRemoto, MetadatosArchivo, Transporte
+from cnbv.transporte import ArchivoRemoto, Transporte
 
 bitacora = logging.getLogger("cnbv.datos")
 
-VERSION_ESQUEMA = 2
+VERSION_ESQUEMA = 3
 """Se incrementa cuando cambia la forma de guardar, para rehacer lo que ya está en disco."""
 
 _MAXIMO_MIEMBRO = 4 * 1024**3
@@ -87,8 +88,9 @@ class _Fuentes:
         self._remotos: dict[str, ArchivoRemoto] = {}
         self._zips: dict[str, zipfile.ZipFile] = {}
 
-    def metadatos(self, archivo: Archivo) -> MetadatosArchivo:
-        return self._remoto(archivo.url).metadatos
+    def describir(self, archivo: Archivo) -> ArchivoFuente:
+        m = self._remoto(archivo.url).metadatos
+        return ArchivoFuente(url=m.url, miembro=archivo.miembro, bytes=m.bytes, etag=m.etag, modificado=m.modificado)
 
     def _remoto(self, url: str) -> ArchivoRemoto:
         if url not in self._remotos:
@@ -137,15 +139,13 @@ def sincronizar(
 ) -> tuple[Manifiesto, bool]:
     """Trae la versión vigente de un conjunto. Devuelve su manifiesto y si hubo cambios.
 
-    Si los archivos de la CNBV no cambiaron desde la última vez (mismo ETag, tamaño y fecha), no descarga nada.
+    Si los archivos de la CNBV no cambiaron desde la última vez (mismo ETag, tamaño y fecha), no descarga nada. Eso
+    incluye los catálogos: la CNBV corrige nombres sin tocar los datos.
     """
     fuentes = _Fuentes(transporte)
-    archivos = [
-        ArchivoFuente(url=m.url, miembro=a.miembro, bytes=m.bytes, etag=m.etag, modificado=m.modificado)
-        for a in conjunto.archivos
-        for m in (fuentes.metadatos(a),)
-    ]
-    huella = _huella(conjunto, archivos)
+    archivos = [fuentes.describir(a) for a in conjunto.archivos]
+    catalogos = (*conjunto.conceptos, *conjunto.instituciones) if isinstance(conjunto, ConjuntoSeries) else ()
+    huella = _huella(conjunto, [*archivos, *(fuentes.describir(a) for a in catalogos)])
     anterior = almacen.manifiesto(conjunto.id)
     if anterior and anterior.huella == huella and not forzar:
         return anterior, False
@@ -158,10 +158,13 @@ def sincronizar(
         else:
             resumen = _ingerir_tabla(con, conjunto, fuentes, temporal, salida)
         manifiesto = Manifiesto(
-            id=conjunto.id, huella=huella, sincronizado=datetime.now(UTC), fuentes=archivos, **resumen
+            id=conjunto.id,
+            huella=huella,
+            version=f"{huella}-{secrets.token_hex(4)}",
+            sincronizado=datetime.now(UTC),
+            fuentes=archivos,
+            **resumen,
         )
-        if forzar and anterior and anterior.huella == huella:
-            almacen.borrar_version(anterior)
         almacen.publicar(manifiesto, salida)
     bitacora.info("%s: %s renglones", conjunto.id, manifiesto.renglones)
     return manifiesto, True
@@ -205,7 +208,7 @@ def _receta(c: Conjunto) -> tuple[Any, ...]:
     if isinstance(c, ConjuntoSeries):
         saldos = (tuple(c.alias_saldo.items()), bool(c.tipos_saldo))
         conceptos = (c.conceptos, c.tema, tuple(c.temas.items()), c.unidad_indicador)
-        return c.archivos, conceptos, c.instituciones, saldos, tuple(c.dimensiones), c.duplicados
+        return c.archivos, conceptos, c.instituciones, saldos, tuple(c.dimensiones), c.duplicados, c.incluyen_total
     dimensiones = tuple((d.nombre, d.expresion, d.etiquetas) for d in c.dimensiones)
     return c.archivos, c.periodo, c.filtro, dimensiones, tuple((m.nombre, m.expresion) for m in c.medidas)
 
@@ -239,7 +242,8 @@ def _ingerir_series(
 
     llaves = ", ".join(["concepto", "institucion", "periodo", "tipo_saldo", *conjunto.dimensiones])
     # Una clave repetida puede ser un desglose que se suma o dos cifras que se contradicen; lo dice el catálogo.
-    # Solo tiene sentido sumar cantidades: un índice repetido con valores distintos siempre es un conflicto.
+    # Solo se suman montos. Un índice no se suma, y a los conteos les faltan renglones: la CNBV quita los idénticos, y
+    # dos sucursales con siete empleados cada una quedan en una.
     con.execute(f"""
         CREATE TABLE repetidos AS
         SELECT {llaves}, count(*)::USMALLINT AS renglones, sum(valor) AS suma, list(valor ORDER BY valor) AS publicados,
@@ -248,14 +252,17 @@ def _ingerir_series(
     """)
     # Parte de la llave puede venir vacía, y en SQL un vacío no es igual a otro: «=» dejaría pasar esas repetidas.
     misma_llave = " AND ".join(f"r.{x} IS NOT DISTINCT FROM c.{x}" for x in llaves.split(", "))
-    suma = _literal(conjunto.duplicados) + " = 'sumar' AND coalesce(c.unidad IN ('pesos', 'número'), true)"
+    suma = _literal(conjunto.duplicados) + " = 'sumar' AND c.unidad = 'pesos'"
+    # En algunos conceptos el desglose trae también su total: es el renglón que vale lo que suman los demás.
+    con_total = f"c.id IN ({', '.join(map(_literal, conjunto.incluyen_total)) or 'NULL'})"
+    total = "[x for x in publicados if abs(2 * x - suma) <= 0.01 + 1e-6 * abs(x)][1]"
     con.execute(f"""
         COPY (
             SELECT {llaves}, valor, 1::USMALLINT AS renglones, NULL::DOUBLE[] AS publicados
             FROM crudo c WHERE NOT EXISTS (SELECT 1 FROM repetidos r WHERE {misma_llave})
             UNION ALL
             SELECT {", ".join("r." + x for x in llaves.split(", "))},
-                   CASE WHEN {suma} THEN suma WHEN iguales THEN publicados[1] END,
+                   CASE WHEN {con_total} THEN {total} WHEN {suma} THEN suma WHEN iguales THEN publicados[1] END,
                    renglones,
                    CASE WHEN NOT iguales THEN publicados END
             FROM repetidos r LEFT JOIN conceptos c ON c.id = r.concepto
@@ -352,7 +359,7 @@ def _cargar_series(con: duckdb.DuckDBPyConnection, conjunto: ConjuntoSeries, arc
 def _guardar_conceptos(
     con: duckdb.DuckDBPyConnection, conjunto: ConjuntoSeries, conceptos: Sequence[ConceptoLeido]
 ) -> None:
-    unidades = [unidad_y_naturaleza(c.tema, c.indicador, conjunto.unidad_indicador) for c in conceptos]
+    unidades = [unidad_y_naturaleza(c.tema, c.descripcion, c.indicador, conjunto.unidad_indicador) for c in conceptos]
     con.execute(
         """
         CREATE TABLE conceptos AS
@@ -375,21 +382,27 @@ def _guardar_conceptos(
     )
 
 
-def unidad_y_naturaleza(tema: str, indicador: bool, unidad_indicador: str) -> tuple[str, str]:
-    """Deduce la unidad y la naturaleza de un concepto a partir de su tema.
+def unidad_y_naturaleza(tema: str, descripcion: str, indicador: bool, unidad_indicador: str) -> tuple[str, str]:
+    """Deduce la unidad y la naturaleza de un concepto a partir de su tema y su nombre.
 
-    La CNBV no publica la unidad en sus archivos. La regla se verificó comparando órdenes de magnitud y totales
-    conocidos en cada sector; está documentada en docs/references/fuentes-cnbv.md.
+    La CNBV no publica ninguna de las dos en sus archivos. La regla se verificó en cada reporte con sus propios
+    valores: órdenes de magnitud, totales conocidos y cómo cambian de enero a diciembre. Está documentada en
+    docs/references/fuentes-cnbv.md.
     """
     plano = normalizar(tema)
     if "operativ" in plano or plano.startswith("info"):
         return ("número", "existencia")  # La fuente los marca como indicadores, pero cuenta personas y sucursales.
     if indicador:
         return unidad_indicador, "indicador"
+    if "cambios en el capital" in plano or "movimientos" in plano:
+        # Estos estados abren y cierran con un saldo; en medio van los movimientos.
+        if normalizar(descripcion).startswith("saldo"):
+            return "pesos", "saldo"
+        return "pesos", "movimiento" if "movimientos" in plano else "acumulado_en_el_ejercicio"
     if "resultado" in plano or "flujos de efectivo" in plano:
         return "pesos", "acumulado_en_el_ejercicio"
-    if "movimientos" in plano or "cambios en el capital" in plano or "adjudicados" in plano:
-        return "pesos", "movimiento"
+    if "adjudicados" in plano:
+        return "pesos", "segun_tipo_de_saldo"
     if plano.startswith(("insumo", "calculad", "indicador")):
         return "pesos", "insumo"
     return "pesos", "saldo"

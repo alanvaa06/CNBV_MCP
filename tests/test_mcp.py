@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -10,8 +11,9 @@ import pytest
 from mcp import Client, StdioServerParameters
 
 from cnbv import CNBV
+from cnbv.emisoras.modelos import ColumnaEstado, EstadoFinanciero, RenglonEstado
 from cnbv.errores import ParametroInvalido
-from cnbv.servidor_mcp import SUPERFICIES, crear_servidor
+from cnbv.servidor_mcp import SUPERFICIES, _ajustar, crear_servidor
 from conftest import SitioCNBV
 
 SERIES = "banca_multiple.series"
@@ -120,6 +122,29 @@ def test_buscar_conjuntos_nunca_deja_sin_salida(cnbv: CNBV) -> None:
     [r] = con_cliente(crear_servidor(cnbv), ("buscar_conjuntos", {"sector": "itf", "texto": "panadería"}))
     assert r.structured_content["conjuntos"]
     assert "panadería" in r.structured_content["aviso"]
+
+
+@pytest.mark.parametrize(("columnas", "largo"), [(60, 10), (1, 3_000), (3, 2_000)])
+def test_un_estado_enorme_se_ajusta_al_espacio(columnas: int, largo: int) -> None:
+    estado = EstadoFinanciero(
+        clave="800001",
+        titulo="Desglose de créditos",
+        columnas=[ColumnaEstado(fin=date(2026, 9, 30), dimensiones={"Banco": f"Banco {n}"}) for n in range(columnas)],
+        renglones=[
+            RenglonEstado(concepto=f"p:C{n}", etiqueta=f"Concepto {n}", nivel=1, valores=["x" * largo] * columnas)
+            for n in range(100)
+        ],
+        columnas_totales=columnas + 40,
+        siguiente_columna=columnas + 1,
+    )
+    compacto = _ajustar(estado, "MXN", 1, 40_000)
+    assert len(compacto.model_dump_json()) <= 40_000
+    assert len(compacto.filas) == 100
+    # Lo que se quitó se puede pedir.
+    assert compacto.siguiente_columna == len(compacto.columnas) + 1
+    assert "columnas: sigue con `desde_columna`" in (compacto.omitidos or "")
+    if largo > 1_000:
+        assert "completos en leer_envio" in (compacto.omitidos or "")
 
 
 def test_por_stdio_con_el_programa_instalado(cnbv: CNBV, sitio: SitioCNBV, tmp_path: Path) -> None:

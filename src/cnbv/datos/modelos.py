@@ -73,7 +73,8 @@ class Concepto(Modelo):
     tema: str
     unidad: str = Field(description="pesos, número, % o proporción (1 = 100 %)")
     naturaleza: str = Field(
-        description="saldo, acumulado_en_el_ejercicio (suma desde enero), movimiento, insumo, existencia o indicador"
+        description="saldo, acumulado_en_el_ejercicio (suma desde enero), movimiento (lo del periodo), insumo,"
+        " existencia, indicador o segun_tipo_de_saldo (el tipo de saldo dice si es saldo o movimiento)"
     )
     primer_periodo: str | None = None
     ultimo_periodo: str | None = Field(None, description="Nulo si está en el catálogo pero nunca trae valores")
@@ -105,7 +106,7 @@ class Punto(Modelo):
     publicados: list[float] | None = Field(
         None,
         description="Valores que la fuente publica para la misma clave. Si `valor` es null, se contradicen; si no,"
-        " `valor` es su suma",
+        " son un desglose y `valor` es su total",
     )
 
 
@@ -115,7 +116,7 @@ class Serie(Modelo):
     tipo_saldo: str | None = None
     dimensiones: dict[str, str] = {}
     transformacion: Literal["flujo_mensual"] | None = Field(
-        None, description="«flujo_mensual»: cada valor es lo del periodo, no lo acumulado en el año"
+        None, description="«flujo_mensual»: cada valor es lo ocurrido desde el periodo anterior, no desde enero"
     )
     puntos: list[Punto]
     faltantes: list[str] = Field([], description="Periodos del rango que la fuente publicó sin dato para esta serie")
@@ -124,7 +125,9 @@ class Serie(Modelo):
 class ResultadoSeries(Modelo):
     conjunto: str
     series: list[Serie]
-    sin_datos: list[str] = Field([], description="Combinaciones pedidas para las que no hay ningún dato")
+    sin_datos: list[str] = Field(
+        [], description="Combinaciones pedidas sin datos en el rango, con el último periodo en que los hubo"
+    )
     notas: list[str] = []
     fuente: Fuente
 
@@ -153,6 +156,7 @@ class PosicionInstitucion(Modelo):
     lugar: int
     institucion: Institucion
     valor: float
+    dimensiones: dict[str, str] = Field({}, description="A qué valor de cada dimensión corresponde la cifra")
 
 
 class Comparacion(Modelo):
@@ -160,11 +164,11 @@ class Comparacion(Modelo):
     concepto: Concepto
     periodo: str
     tipo_saldo: str | None = None
-    dimensiones: dict[str, str] = {}
+    dimensiones: dict[str, str] = Field({}, description="Filtros aplicados")
     instituciones: list[PosicionInstitucion]
     agregados: list[PosicionInstitucion] = Field([], description="Totales que publica la CNBV; no compiten por lugar")
     con_dato: int = Field(description="Instituciones con dato en el periodo")
-    sin_dato: int = Field(description="Instituciones del catálogo sin dato en el periodo")
+    sin_dato: int = Field(description="Instituciones del catálogo que no aparecen en el periodo")
     notas: list[str] = []
     fuente: Fuente
 

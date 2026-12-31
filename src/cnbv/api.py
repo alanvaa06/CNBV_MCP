@@ -280,12 +280,22 @@ def descargar_envio(cnbv: Cliente, id_envio: str) -> FileResponse:
     return FileResponse(ruta, filename=ruta.name)
 
 
+EstadosPedidos = Annotated[list[str] | None, Query(description="Clave del estado; se puede repetir")]
+DesdeColumna = Annotated[int, Query(ge=1, description="Continúa un estado con muchas columnas; pide solo ese estado")]
+
+
 @emisoras.get("/envios/{id_envio}/estados")
 def leer_estados_envio(
-    cnbv: Cliente, id_envio: str, estado: Annotated[list[str] | None, Query()] = None, omitir_ceros: bool = False
+    cnbv: Cliente,
+    id_envio: str,
+    estado: EstadosPedidos = None,
+    omitir_ceros: bool = False,
+    desde_columna: DesdeColumna = 1,
 ) -> ReporteXBRL:
     """Estados financieros de un envío XBRL."""
-    return cnbv.emisoras.reporte(id_envio=id_envio, estados=estado or ESTADOS_PRINCIPALES, omitir_ceros=omitir_ceros)
+    return cnbv.emisoras.reporte(
+        id_envio=id_envio, estados=estado or ESTADOS_PRINCIPALES, omitir_ceros=omitir_ceros, desde_columna=desde_columna
+    )
 
 
 @emisoras.get("/{emisora}")
@@ -299,12 +309,17 @@ def leer_estados(
     cnbv: Cliente,
     emisora: str,
     trimestre: Annotated[str | None, Query(description="AAAA-T; si se omite, el más reciente")] = None,
-    estado: Annotated[list[str] | None, Query(description="Clave del estado; se puede repetir")] = None,
+    estado: EstadosPedidos = None,
     omitir_ceros: bool = False,
+    desde_columna: DesdeColumna = 1,
 ) -> ReporteXBRL:
     """Estados financieros del reporte trimestral."""
     return cnbv.emisoras.reporte(
-        emisora, trimestre=trimestre, estados=estado or ESTADOS_PRINCIPALES, omitir_ceros=omitir_ceros
+        emisora,
+        trimestre=trimestre,
+        estados=estado or ESTADOS_PRINCIPALES,
+        omitir_ceros=omitir_ceros,
+        desde_columna=desde_columna,
     )
 
 
@@ -445,7 +460,7 @@ def buscar_publicaciones(
 def leer_publicacion(
     cnbv: Cliente, id_publicacion: str, desde: Desde = 1, maximo_caracteres: Caracteres = 20_000
 ) -> ContenidoPublicacion:
-    """Texto de una publicación, por páginas u hojas."""
+    """Texto de una publicación, por páginas o partes."""
     return cnbv.publicaciones.leer(id_publicacion, desde=desde, maximo_caracteres=maximo_caracteres)
 
 

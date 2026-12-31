@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import httpx
 import pytest
 
 from cnbv import CNBV
@@ -29,9 +30,19 @@ def test_ficha_de_entidad(cnbv: CNBV) -> None:
         cnbv.registro.entidad("040072")
 
 
-def test_un_padron_a_medias_no_se_acepta(cnbv: CNBV, sitio: SitioCNBV) -> None:
-    import httpx
+def test_ficha_de_una_entidad_con_clave_de_cinco_digitos(cnbv: CNBV, sitio: SitioCNBV) -> None:
+    ruta = "https://pes.cnbv.gob.mx/Consulta/ConsultaEntidad"
+    padron = sitio.rutas[ruta](httpx.Request("GET", ruta)).text
+    # Las claves de uniones de crédito, entre otras, no llevan el cero inicial.
+    sitio.rutas[ruta] = lambda _: httpx.Response(200, text=padron.replace("040072", "46214"))
+    ficha = sitio.rutas["https://pes.cnbv.gob.mx/DetalleEntidad"](httpx.Request("GET", ruta)).text
+    sitio.rutas["https://pes.cnbv.gob.mx/DetalleEntidad"] = lambda _: httpx.Response(
+        200, text=ficha.replace("040012", "46214")
+    )
+    assert cnbv.registro.entidad("46214").clave == "46214"
 
+
+def test_un_padron_a_medias_no_se_acepta(cnbv: CNBV, sitio: SitioCNBV) -> None:
     sitio.fallas = [httpx.Response(200, text="<html><table></table></html>")]
     with pytest.raises(FormatoInesperado, match="solo 0"):
         cnbv.registro.entidades()

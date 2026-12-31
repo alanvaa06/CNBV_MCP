@@ -38,10 +38,19 @@ _DIVISION = re.compile(
 _TRANSITORIOS = re.compile(
     _MARCAS + r"(?:ART[IÍ]CULOS?\s+|DISPOSICION(?:ES)?\s+)?TRANSITORI[OA]S?(?:\s+DE.{0,80})?\s*[.:]?$", re.IGNORECASE
 )
-_REFERENCIAS = re.compile(r"^\s*REFERENCIAS\s*$")
-_REFERENCIA = re.compile(r"^\(?(\d{1,3})\)\s+(.+)")
-_MARCA_SUELTA = re.compile(r"^\W*((?:\(\d{1,3}\)\s*)+)")
-_FECHA = re.compile(r"(\d{1,2})[°ºo]?\s+de\s+([a-z]+)\s+(?:de|del)\s+(\d{4})", re.IGNORECASE)
+# Algunas normas escriben el título de la tabla con espacios: «R E F E R E N C I A S».
+_REFERENCIAS = re.compile(r"^\s*" + r"\s*".join("REFERENCIAS") + r"\s*:?$")
+_REFERENCIA = re.compile(r"^\(?(\d{1,3})\)\s*(\S.+)")
+_REFERENCIA_SIN_PARENTESIS = re.compile(r"^(\d{1,3})\s+((?:Reformad|Adicionad|Derogad|Modificad|Sustituid)[oa]s?\s.+)")
+# Un número entre paréntesis seguido de puntuación es la nota de una oración que venía del renglón anterior.
+_MARCA_SUELTA = re.compile(r"^\W*((?:\(\d{1,3}\)\s*)+)(?![.,;:)\d\s(])")
+_DIA = r"(\d{1,2})[°ºo]?\s+de\s+([a-z]+)\s+(?:del?\s+)?(\d{4})"
+_FECHA = re.compile(_DIA, re.IGNORECASE)
+_PUBLICADA = re.compile(rf"publicad[oa]s?\s+en\s+el\s.{{0,80}}?{_DIA}", re.IGNORECASE)
+_REFORMA_PUBLICADA = re.compile(
+    rf"(?:^|\bpor\s+)(?:la\s+|el\s+)?(?:Resoluci[oó]n|Decreto|Acuerdo)\b[^“”\"]{{0,120}}?{_PUBLICADA.pattern}",
+    re.IGNORECASE,
+)
 _MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
           "noviembre", "diciembre")  # fmt: skip
 _NIVEL = {"libro": 0, "titulo": 1, "capitulo": 2, "seccion": 3, "apartado": 4}
@@ -71,21 +80,25 @@ class Seccion:
         }
         return sorted(encontradas)
 
-    def pasajes(self) -> Iterator[tuple[int, str]]:
-        """Trozos de tamaño parecido, cortados donde termina un párrafo, con la página en que empieza cada uno."""
-        pagina, largo = self.pagina, 0
+    def pasajes(self) -> Iterator[tuple[list[tuple[int, int]], str]]:
+        """Trozos de tamaño parecido, cortados donde termina un párrafo.
+
+        Cada uno lleva dónde empieza cada página dentro del texto: pares de posición y número de página.
+        """
+        cortes: list[tuple[int, int]] = []
         actual: list[str] = []
-        for numero, renglon in self.renglones:
-            if not actual:
-                pagina = numero
+        largo = 0
+        for pagina, renglon in self.renglones:
+            if not cortes or cortes[-1][1] != pagina:
+                cortes.append((largo, pagina))
             actual.append(renglon)
             largo += len(renglon) + 1
-            termina = renglon.rstrip().endswith((".", ";", ":"))
+            termina = renglon.endswith((".", ";", ":"))
             if (largo >= LARGO_PASAJE * 0.6 and termina) or largo >= LARGO_PASAJE * 1.4:
-                yield pagina, "\n".join(actual)
-                actual, largo = [], 0
+                yield cortes, "\n".join(actual)
+                cortes, actual, largo = [], [], 0
         if actual:
-            yield pagina, "\n".join(actual)
+            yield cortes, "\n".join(actual)
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +109,7 @@ class Segmentado:
 
 
 def segmentar(paginas: list[str]) -> Segmentado:
-    renglones = [(n, r.strip()) for n, p in enumerate(_sin_encabezados(paginas), 1) for r in p.split("\n") if r.strip()]
+    renglones = [(n, r) for n, p in enumerate(_sin_encabezados(paginas), 1) for r in _renglones(p)]
     renglones, referencias = _apartar_referencias(renglones)
     primero = next((i for i, (_, r) in enumerate(renglones) if _ARTICULO.match(r)), None)
     patron = _ARTICULO
@@ -121,8 +134,19 @@ def segmentar(paginas: list[str]) -> Segmentado:
 
 
 def fecha_de(texto: str) -> date | None:
-    """Última fecha escrita con palabras en un texto: «30 de diciembre de 2026»."""
-    for dia, mes, ano in reversed(_FECHA.findall(texto)):
+    """Cuándo se publicó en el Diario Oficial la reforma que describe el texto.
+
+    Una referencia puede citar además la resolución que modifica o su entrada en vigor: «Resolución publicada en el
+    Diario Oficial de la Federación el 27 de diciembre de 2025 que modifica la publicada el 25 de abril de 2024…».
+    """
+    for patron in (_REFORMA_PUBLICADA, _PUBLICADA, _FECHA):
+        if fecha := _primera_fecha(patron, texto):
+            return fecha
+    return None
+
+
+def _primera_fecha(patron: re.Pattern[str], texto: str) -> date | None:
+    for dia, mes, ano in patron.findall(texto):
         if normalizar(mes) in _MESES:
             try:
                 return date(int(ano), _MESES.index(normalizar(mes)) + 1, int(dia))
@@ -211,6 +235,8 @@ def _apartar_referencias(renglones: list[tuple[int, str]]) -> tuple[list[tuple[i
     actual = 0
     for _, renglon in renglones[inicio + 1 :]:
         nueva = _REFERENCIA.match(renglon)
+        if not nueva and (suelta := _REFERENCIA_SIN_PARENTESIS.match(renglon)) and int(suelta[1]) == actual + 1:
+            nueva = suelta
         # La numeración es corrida; un paréntesis dentro de un texto no abre otra referencia.
         if nueva and int(nueva[1]) > actual:
             actual = int(nueva[1])
@@ -222,10 +248,14 @@ def _apartar_referencias(renglones: list[tuple[int, str]]) -> tuple[list[tuple[i
 
 def _por_pagina(paginas: list[str]) -> list[Seccion]:
     return [
-        Seccion("pagina", f"p{n}", f"Página {n}", "", n, [(n, r) for r in p.split("\n") if r.strip()])
+        Seccion("pagina", f"p{n}", f"Página {n}", "", n, [(n, r) for r in _renglones(p)])
         for n, p in enumerate(paginas, 1)
         if p.strip()
     ]
+
+
+def _renglones(pagina: str) -> list[str]:
+    return [limpio for r in pagina.split("\n") if (limpio := " ".join(r.split()))]
 
 
 def _sin_encabezados(paginas: list[str]) -> list[str]:

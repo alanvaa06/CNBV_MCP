@@ -7,17 +7,18 @@ import re
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
+from functools import lru_cache
 from html import unescape
 from pathlib import Path, PurePosixPath
-from typing import Any, TypeVar
+from typing import Any
 from urllib.parse import unquote_plus, urlsplit
 
 from cnbv.cache import Cache
 from cnbv.configuracion import Configuracion
-from cnbv.documentos import LEGIBLES, MAXIMO_DESCOMPRIMIDO, fragmentar, leer_partes, texto_de_pdf
+from cnbv.documentos import LEGIBLES, MAXIMO_DESCOMPRIMIDO, en_partes, fragmentar, leer_partes, paginas_de_pdf
 from cnbv.emisoras.formularios import (
     BASE,
     PREFIJO,
@@ -40,16 +41,15 @@ from cnbv.emisoras.modelos import (
     ListaEnvios,
     ListaValores,
     ReporteXBRL,
+    SeccionEnvio,
     Valor,
 )
-from cnbv.emisoras.taxonomia import SERVIDOR, Taxonomia, compilar
-from cnbv.emisoras.xbrl import Instancia, armar_estado, contar_hechos, esquema_de, leer_instancia
+from cnbv.emisoras.taxonomia import SERVIDOR, Taxonomia, compilar, direccion
+from cnbv.emisoras.xbrl import Instancia, armar_estado, contar_hechos, esquema_de, leer_instancia, textos
 from cnbv.errores import FormatoInesperado, LimiteExcedido, NoEncontrado, ParametroInvalido
 from cnbv.modelos import Fuente, Pagina
 from cnbv.texto import buscar, normalizar, parecidos
 from cnbv.transporte import Transporte, escribir_atomico
-
-T = TypeVar("T")
 
 TIPOS_ENVIO = {
     "eventos_relevantes": "1",
@@ -76,6 +76,8 @@ _POR_PAGINA_ENVIOS = 20
 _POR_PAGINA_VALORES = 25
 _VIGENCIA_CATALOGO = timedelta(days=1)
 _VIGENCIA_FORMULARIO = 600.0
+_ENTRE_TRIMESTRES = timedelta(days=75)
+"""Lo que puede tardar en llegar, después del reporte de un trimestre, el dictaminado del anterior."""
 _CLAVE_AL_INICIO = re.compile(r"^\[\s*([^\]]*?)\s*\]\s*(.*)$")
 _CLAVE_AL_FINAL = re.compile(r"^(.*?)\s*\[\s*([^\[\]]*?)\s*\]$")
 _NOMBRE_ARCHIVO = re.compile(r"filename=\"?([^\";]+)")
@@ -91,6 +93,8 @@ class Emisoras:
         self._formularios = _Memoria()
         self._taxonomias: dict[str, Taxonomia] = {}
         self._candado = threading.Lock()
+        # Un reporte anual tarda segundos en leerse y se consulta por partes. El archivo de un envío no cambia.
+        self._textos = lru_cache(maxsize=4)(self._leer_textos)
 
     # ── catálogo ──
 
@@ -222,7 +226,13 @@ class Emisoras:
                     f"No existe el tipo de instrumento {instrumento!r}.",
                     sugerencia=f"Usa uno de: {'; '.join(t for _, t in tipos)}.",
                 )
-            tipo = hallados[0]
+            iguales = [t for t in hallados if normalizar(t[1]) == normalizar(instrumento)]
+            if len(hallados) > 1 and not iguales:
+                raise ParametroInvalido(
+                    f"{instrumento!r} coincide con {len(hallados)} tipos de instrumento.",
+                    sugerencia=f"Indica uno: {'; '.join(t for _, t in hallados)}.",
+                )
+            tipo = (iguales or hallados)[0]
         estatus = next(o for o in formulario.opciones(f"{prefijo}ComboBoxStatus") if o[0] == ("V" if vigentes else "T"))
         campos = (
             campos_lista("ComboEmisoras", *elegida)
@@ -362,21 +372,32 @@ class Emisoras:
         return destino
 
     def leer(self, id_: str, *, desde: int = 1, maximo_caracteres: int = 20_000) -> ContenidoEnvio:
-        """Texto del archivo de un envío, por páginas."""
+        """Texto del archivo de un envío. De un reporte XBRL, sus notas y los PDF que lleva dentro."""
+        envio = self.envio(id_)
+        unidad, partes, indice = self._textos(envio.id)
+        return ContenidoEnvio(
+            envio=envio,
+            contenido=fragmentar(unidad, partes, desde, maximo_caracteres),
+            indice=indice if desde == 1 else [],
+        )
+
+    def _leer_textos(self, id_: str) -> tuple[str, list[str], list[SeccionEnvio]]:
         envio = self.envio(id_)
         nombre, contenido = self._documento(envio, self.adjunto(id_))
-        if envio.es_xbrl:
-            instancia, taxonomia = self._instancia(contenido)
-            unidad, partes = "página", [p for _, pdf in instancia.documentos() for p in texto_de_pdf(pdf)]
-            if not partes:
-                claves = ", ".join(k for k, n in contar_hechos(instancia, taxonomia).items() if n)
-                raise ParametroInvalido(
-                    f"El envío {envio.id} es un reporte XBRL sin documento de texto.",
-                    sugerencia=f"Léelo como estados financieros. Trae los estados: {claves}.",
-                )
-        else:
-            unidad, partes = leer_partes(nombre, contenido)
-        return ContenidoEnvio(envio=envio, contenido=fragmentar(unidad, partes, desde, maximo_caracteres))
+        if not nombre.lower().endswith((".xbrl", ".xml")):
+            return *leer_partes(nombre, contenido), []
+        partes: list[str] = []
+        indice: list[SeccionEnvio] = []
+        for titulo, nota in textos(*self._instancia(contenido)):
+            indice.append(SeccionEnvio(parte=len(partes) + 1, titulo=titulo))
+            if isinstance(nota, str):
+                trozos = en_partes(nota)
+                lugares = [f"{n} de {len(trozos)}" if len(trozos) > 1 else "" for n in range(1, len(trozos) + 1)]
+            else:
+                lugares, trozos = paginas_de_pdf(nota)
+            for lugar, trozo in zip(lugares, trozos, strict=True):
+                partes.append(f"{titulo}{f' ({lugar})' if lugar else ''}\n{trozo}" if trozo else "")
+        return "parte", partes, indice
 
     # ── reportes XBRL ──
 
@@ -388,15 +409,18 @@ class Emisoras:
         trimestre: str | None = None,
         estados: Sequence[str] = ESTADOS_PRINCIPALES,
         omitir_ceros: bool = False,
+        desde_columna: int = 1,
         maximo_texto: int = 2_000,
     ) -> ReporteXBRL:
         """Estados financieros de un reporte XBRL.
 
-        Se pide por emisora, y entonces se usa su reporte trimestral más reciente o el del `trimestre` indicado
-        («2026-3»), o por el id de un envío concreto.
+        Se pide por emisora, y entonces se usa el reporte de su último trimestre o el del `trimestre` indicado
+        («2026-3»), o por el id de un envío concreto. `desde_columna` continúa un estado con muchas columnas.
         """
         if bool(emisora) == bool(id_envio):
             raise ParametroInvalido("Indica la emisora o el id de un envío, pero no ambos.")
+        if desde_columna > 1 and len(estados) != 1:
+            raise ParametroInvalido("`desde_columna` continúa un solo estado.", sugerencia="Pide solo ese estado.")
         envio = self.envio(id_envio) if id_envio else self._ultimo_trimestral(str(emisora), trimestre)
         if not envio.es_xbrl:
             raise ParametroInvalido(
@@ -413,27 +437,34 @@ class Emisoras:
             raise ParametroInvalido(
                 f"El reporte no define el estado {faltantes[0]!r}.", sugerencia=f"Trae: {opciones}."
             )
-        cierre = instancia.primero("DateOfEndOfReportingPeriod2013")
         return ReporteXBRL(
             envio=envio,
             entidad=instancia.entidad,
-            fecha_cierre=date.fromisoformat(cierre[:10]) if cierre else None,
+            fecha_cierre=_fecha_cierre(instancia),
             moneda=instancia.primero("DescriptionOfPresentationCurrency"),
             taxonomia=taxonomia.url,
             disponibles=[
                 EstadoDisponible(clave=c, titulo=definidos[c].titulo, hechos=n) for c, n in hechos.items() if n
             ],
             estados=[
-                armar_estado(instancia, taxonomia, definidos[c], maximo_texto=maximo_texto, omitir_ceros=omitir_ceros)
+                armar_estado(
+                    instancia,
+                    taxonomia,
+                    definidos[c],
+                    maximo_texto=maximo_texto,
+                    omitir_ceros=omitir_ceros,
+                    desde_columna=desde_columna,
+                )
                 for c in pedidos
             ],
         )
 
     def _ultimo_trimestral(self, emisora: str, trimestre: str | None) -> DetalleEnvio:
-        """Localiza el reporte trimestral XBRL de una emisora.
+        """Localiza el reporte XBRL del último trimestre de una emisora, o del que se pida.
 
-        La lista de envíos no dice cuáles son XBRL ni de qué trimestre: hay que abrir cada uno. Se empieza por
-        los más recientes y, si se pidió un trimestre, por los recibidos a partir de su cierre.
+        La lista de envíos no dice cuáles son XBRL ni de qué trimestre: hay que abrir cada uno, del más reciente al
+        más antiguo. El último recibido puede no ser del último trimestre, porque el cuarto trimestre dictaminado
+        suele llegar después del primero del año siguiente. Y un fiduciario entrega los de muchos fideicomisos.
         """
         e = self.resolver(emisora, para_envios=True)
         cierre = _cierre(trimestre) if trimestre else None
@@ -443,34 +474,57 @@ class Emisoras:
             raise NoEncontrado(f"El trimestre {trimestre} todavía no termina.")
         lista = self.envios(e.id, tipo="trimestral", desde=cierre, hasta=tope, limite=30)
         otros: list[str] = []
-        with ThreadPoolExecutor(4) as hilos:
-            for grupo in _grupos(lista.envios, 4):
-                for detalle in hilos.map(lambda x: self.envio(x.id), grupo):
-                    if not detalle.es_xbrl:
-                        otros.append(detalle.documento)
-                        continue
-                    if cierre is None:
-                        return detalle
-                    contenido = self._documento(detalle, self.adjunto(detalle.id))[1]
-                    reportado = self._instancia(contenido)[0].primero("DateOfEndOfReportingPeriod2013")
-                    if reportado and reportado[:10] == cierre.isoformat():
-                        return detalle
-        detalle_otros = f" Sí entregó: {', '.join(dict.fromkeys(otros))}." if otros else ""
+        ilegibles: list[str] = []
+        leidos: list[tuple[date, str, DetalleEnvio]] = []
+        for detalle in self._detalles(lista.envios):
+            if not detalle.es_xbrl:
+                otros.append(detalle.documento)
+                continue
+            recientes = [d.fecha for _, _, d in leidos if d.fecha]
+            if not cierre and recientes and detalle.fecha and detalle.fecha < recientes[0] - _ENTRE_TRIMESTRES:
+                break
+            try:
+                instancia, _ = self._instancia(self._documento(detalle, self.adjunto(detalle.id))[1])
+            except (FormatoInesperado, LimiteExcedido, NoEncontrado) as error:
+                ilegibles.append(f"{detalle.id} ({error.mensaje})")
+                continue
+            if fin := _fecha_cierre(instancia):
+                leidos.append((fin, instancia.entidad, detalle))
+            if len({quien for _, quien, _ in leidos}) > 1:
+                raise ParametroInvalido(
+                    f"{e.clave or e.nombre} entrega reportes de varios fideicomisos o programas.",
+                    sugerencia="Elige el envío por su asunto e indica su id. Los más recientes: "
+                    + "; ".join(f"{x.id} = {x.asunto}" for x in lista.envios[:10]) + ".",
+                )  # fmt: skip
+        hallados = [d for fin, _, d in leidos if fin == (cierre or max(f for f, _, _ in leidos))]
+        if hallados:
+            return hallados[0]  # Si lo corrigió, el último que envió.
+        explicacion = [f"Sí entregó: {', '.join(dict.fromkeys(otros))}."] if otros else []
+        if ilegibles:
+            explicacion.append(f"No se pudieron leer: {'; '.join(ilegibles)}.")
+        if lista.pagina.siguiente:
+            explicacion.append(f"Solo se revisaron los {len(lista.envios)} más recientes de {lista.pagina.total}.")
+        cual = f" de {trimestre}" if trimestre else ""
         raise NoEncontrado(
-            f"{e.clave or e.nombre} no tiene un reporte trimestral XBRL{f' de {trimestre}' if trimestre else ''}."
-            + detalle_otros,
+            " ".join([f"{e.clave or e.nombre} no tiene un reporte trimestral XBRL{cual}.", *explicacion]),
             sugerencia="Los bancos y grupos financieros reportan en PDF: revisa sus envíos trimestrales, o usa los"
             " conjuntos de datos de su sector.",
         )
+
+    def _detalles(self, envios: Sequence[Envio]) -> Iterator[DetalleEnvio]:
+        """Detalle de cada envío, en orden. Se piden de cuatro en cuatro para no abrir los que ya no hagan falta."""
+        with ThreadPoolExecutor(4) as hilos:
+            for i in range(0, len(envios), 4):
+                yield from hilos.map(lambda x: self.envio(x.id), envios[i : i + 4])
 
     def _instancia(self, contenido: bytes) -> tuple[Instancia, Taxonomia]:
         taxonomia = self._taxonomia(esquema_de(contenido))
         return leer_instancia(contenido, taxonomia), taxonomia
 
     def _taxonomia(self, url: str) -> Taxonomia:
+        url = direccion(url)
         if urlsplit(url).hostname != SERVIDOR:
             raise FormatoInesperado(f"El reporte usa una taxonomía que no es de la CNBV: {url}.")
-        url = url.replace("http://", "https://", 1)
         with self._candado:
             if url not in self._taxonomias:
                 guardado = self._cache.obtener(
@@ -489,8 +543,10 @@ class Emisoras:
         extensiones = (".xbrl", ".xml") if envio.es_xbrl else LEGIBLES
         try:
             with zipfile.ZipFile(io.BytesIO(contenido)) as z:
-                legibles = [
-                    i for i in z.infolist() if i.filename.lower().endswith(extensiones) and "META-INF" not in i.filename
+                archivos = [i for i in z.infolist() if "META-INF" not in i.filename]
+                # Algunos eventos relevantes son un XBRL aunque su descripción no lo diga.
+                legibles = [i for i in archivos if i.filename.lower().endswith(extensiones)] or [
+                    i for i in archivos if i.filename.lower().endswith(".xbrl")
                 ]
                 if not legibles:
                     dentro = ", ".join(z.namelist()[:10])
@@ -597,9 +653,9 @@ def _dia_iso(valor: str) -> str | None:
 def _cierre(trimestre: str) -> date:
     """Último día de un trimestre: «2026-3», «2026T3» o «3T2026»."""
     limpio = trimestre.strip().upper()
-    hallado = re.fullmatch(r"(\d{4})[- ]?[TQ]?([1-4])", limpio)
+    hallado = re.fullmatch(r"((?:19|20)\d{2})[- ]?[TQ]?([1-4])", limpio)
     ano, numero = (hallado[1], hallado[2]) if hallado else ("", "")
-    if not hallado and (invertido := re.fullmatch(r"([1-4])[TQ][- ]?(\d{4})", limpio)):
+    if not hallado and (invertido := re.fullmatch(r"([1-4])[TQ][- ]?((?:19|20)\d{2})", limpio)):
         ano, numero = invertido[2], invertido[1]
     if not ano:
         raise ParametroInvalido(f"Trimestre inválido: {trimestre!r}.", sugerencia="Usa AAAA-T, por ejemplo 2026-3.")
@@ -607,8 +663,9 @@ def _cierre(trimestre: str) -> date:
     return date(int(ano), mes, 31 if mes in (3, 12) else 30)
 
 
-def _grupos(elementos: Sequence[T], largo: int) -> list[Sequence[T]]:
-    return [elementos[i : i + largo] for i in range(0, len(elementos), largo)]
+def _fecha_cierre(instancia: Instancia) -> date | None:
+    cierre = instancia.primero("DateOfEndOfReportingPeriod2013")
+    return date.fromisoformat(cierre[:10]) if cierre else None
 
 
 def _nombre_seguro(nombre: str) -> str:

@@ -9,7 +9,7 @@ from cnbv import CNBV
 from cnbv.errores import DatosNoSincronizados, NoEncontrado, ParametroInvalido
 from cnbv.normatividad.busqueda import expresion, interpretar, ordenar
 from cnbv.normatividad.indice import Indice
-from cnbv.normatividad.segmentos import clave_articulo, segmentar
+from cnbv.normatividad.segmentos import clave_articulo, fecha_de, segmentar
 from conftest import SitioCNBV
 
 NORMA = [
@@ -65,6 +65,88 @@ def test_la_busqueda_prefiere_las_palabras_juntas(tmp_path: Path) -> None:
     terminos = interpretar("índice de capitalización mínimo")
     hallados = ordenar(indice.buscar(expresion(terminos), ["norma-1"], ["articulo"], 50), terminos)
     assert hallados[0].candidato.seccion.numero == "2 Bis 5"
+
+
+DOF = "en el Diario Oficial de la Federación el"
+
+
+@pytest.mark.parametrize(
+    ("descripcion", "fecha"),
+    [
+        (f"Reformado por Resolución (Centésima) publicada {DOF} 6 de noviembre de 2026.", date(2026, 11, 6)),
+        (f"Adicionado por Resolución publicada {DOF} 23 de julio 2025.", date(2025, 7, 23)),
+        # Ni la resolución que modifica, ni la entrada en vigor, ni la abrogación posterior son la fecha de la reforma.
+        (
+            f"Resolución modificatoria publicada {DOF} 27 de diciembre de 2024 que modifica la publicada en el citado"
+            " medio de difusión el 23 de enero de 2018. La Resolución entrará en vigor el 1 de enero de 2027.",
+            date(2024, 12, 27),
+        ),
+        (
+            f"Se REFORMAN los artículos transitorios de la “Resolución que modifica las Disposiciones”, publicada {DOF}"
+            f" 14 de junio de 2024 por Resolución (Centésima) publicada {DOF} 31 de marzo de 2025.",
+            date(2025, 3, 31),
+        ),
+        (
+            f"Reformado por Resolución publicada {DOF} 4 de noviembre de 2019. Abrogada por Resolución publicada {DOF}"
+            " 30 de diciembre de 2021.",
+            date(2019, 11, 4),
+        ),
+        (f"Fe de erratas a la Resolución del 25 de octubre de 2010. Publicada {DOF} 24 de noviembre de 2010.",
+         date(2010, 11, 24)),
+        (f"Reformado por Resolución publicada {DOF} 18 de diciembre de", None),
+    ],
+)  # fmt: skip
+def test_la_fecha_de_una_reforma_es_la_de_su_publicacion(descripcion: str, fecha: date | None) -> None:
+    assert fecha_de(descripcion) == fecha
+
+
+def test_lee_la_tabla_de_referencias_aunque_varie_su_formato() -> None:
+    ultima = NORMA[1].replace("\nREFERENCIAS\n", "\nR E F E R E N C I A S\n") + "\n3 Adicionado por Resolución."
+    r = segmentar([NORMA[0], ultima])
+    assert list(r.referencias) == [1, 2, 3]
+    # «…empresas listadas\n(138).» es la nota de una oración, no la marca de una reforma.
+    texto = NORMA[0].replace("de sus activos sujetos a riesgo.", "de sus activos\n(138). Sujetos a riesgo.")
+    assert {s.numero: s.marcas for s in segmentar([texto, ultima]).secciones}["2 Bis 5"] == [1]
+
+
+@pytest.fixture
+def larga(cnbv: CNBV, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Una norma cuyo artículo 1 ocupa dos páginas y trae una marca que la norma no explica."""
+    parrafo = "Las instituciones informarán a la Comisión lo que corresponda.\n"
+    paginas = [
+        "Artículo 1.- Para efectos de estas disposiciones se entenderá lo siguiente.\n" + parrafo * 12,
+        "(7) El coeficiente de apalancamiento se calcula cada mes.\nArtículo 2.- Se deroga.",
+    ]
+    monkeypatch.setattr("cnbv.normatividad.servicio.texto_de_pdf", lambda _: paginas)
+    return "norma-633"
+
+
+def test_cita_la_pagina_donde_esta_el_texto(cnbv: CNBV, larga: str) -> None:
+    hallazgo = cnbv.normatividad.buscar("coeficiente de apalancamiento", documento=larga).hallazgos[0]
+    assert "se calcula cada mes" in hallazgo.extracto
+    assert (hallazgo.clave, hallazgo.pagina) == ("1", 2)
+    assert hallazgo.url.endswith("#page=2")
+    articulo = cnbv.normatividad.leer(larga, "1")
+    assert (articulo.pagina_inicial, articulo.pagina_final) == (1, 2)
+    assert articulo.marcas_sin_referencia == [7]
+    assert cnbv.normatividad.historial(larga).marcas_sin_referencia == [7]
+    assert cnbv.normatividad.historial(larga, "2").marcas_sin_referencia == []
+
+
+def test_avisa_si_hay_mas_coincidencias_de_las_que_ordena(
+    cnbv: CNBV, larga: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert cnbv.normatividad.buscar("comisión", documento=larga).notas == []
+    monkeypatch.setattr("cnbv.normatividad.servicio._CANDIDATOS", 1)
+    assert "más coincidencias" in cnbv.normatividad.buscar("comisión", documento=larga).notas[0]
+
+
+def test_un_pdf_escaneado_se_reporta_como_tal(cnbv: CNBV, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("cnbv.normatividad.servicio.texto_de_pdf", lambda _: ["", ""])
+    for seccion in (None, "2"):
+        with pytest.raises(NoEncontrado, match="es una imagen") as error:
+            cnbv.normatividad.leer("norma-633", seccion)
+        assert ".pdf" in (error.value.sugerencia or "")
 
 
 def test_catalogo_de_normas(cnbv: CNBV) -> None:

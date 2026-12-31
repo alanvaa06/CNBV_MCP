@@ -28,6 +28,7 @@ from cnbv.emisoras.modelos import (
     ContenidoEnvio,
     DetalleEnvio,
     EstadoDisponible,
+    EstadoFinanciero,
     FichaEmisora,
     ListaEnvios,
     ListaValores,
@@ -67,6 +68,8 @@ T = TypeVar("T", bound=Modelo)
 Desplazamiento = Annotated[int, Field(ge=0, description="Para ver la página siguiente, el valor de `siguiente`")]
 Conjunto = Annotated[str, Field(description="Id del conjunto, por ejemplo banca_multiple.series")]
 Desde = Annotated[int, Field(ge=1, description="Para continuar una lectura, el valor de `siguiente`")]
+_MAXIMO_ESTADOS = 40_000
+"""Caracteres que ocupan, juntos, los estados financieros de una respuesta."""
 Caracteres = Annotated[int, Field(ge=500, le=40_000, description="Largo máximo del texto")]
 Celda = str | int | float | None
 
@@ -160,6 +163,7 @@ class EstadoCompacto(Modelo):
         description="Concepto (con sangría según su nivel) y un valor por columna. Una fila de un solo elemento es un"
         " encabezado"
     )
+    siguiente_columna: int | None = Field(None, description="Valor de `desde_columna` para ver las que faltan")
     omitidos: str | None = Field(None, description="Qué parte del estado no se incluye aquí")
 
 
@@ -469,7 +473,8 @@ class Herramientas:
         desde: Desde = 1,
         maximo_caracteres: Caracteres = 12_000,
     ) -> ContenidoEnvio:
-        """Texto del documento de un envío: el PDF, o las notas de un reporte."""
+        """Texto del documento de un envío. De un reporte XBRL, sus notas y los PDF que lleva dentro, con un índice que
+        dice en qué parte empieza cada uno: con él se va directo a la que interesa."""
         return self._cnbv.emisoras.leer(id_envio, desde=desde, maximo_caracteres=maximo_caracteres)
 
     def estados_financieros(
@@ -482,38 +487,23 @@ class Herramientas:
         estados: Annotated[
             list[str] | None, Field(max_length=6, description="Claves de `otros_estados`; si no, los principales")
         ] = None,
+        desde_columna: Annotated[
+            int, Field(ge=1, description="Para seguir un estado con muchas columnas; pide solo ese estado")
+        ] = 1,
     ) -> RespuestaEstados:
         """Balance, resultados y flujo de efectivo que una emisora reportó en XBRL, con sus comparativos.
+        Las notas completas se leen con leer_envio.
 
         Los bancos y grupos financieros no usan XBRL: para ellos, consulta los datos del sector o lee el envío."""
         r = self._cnbv.emisoras.reporte(
             emisora, id_envio=id_envio, trimestre=trimestre, estados=estados or ESTADOS_PRINCIPALES, omitir_ceros=True,
-            maximo_texto=3_000 if estados else 500,
+            desde_columna=desde_columna, maximo_texto=3_000 if estados else 500,
         )  # fmt: skip
-        compactos = []
-        for e in r.estados:
-            filas: list[list[Celda]] = []
-            for f in e.renglones:
-                unidad = f" [{f.unidad}]" if f.unidad and f.unidad != r.moneda else ""
-                filas.append(["  " * f.nivel + f.etiqueta + unidad, *f.valores])
-            omitidos = [
-                texto
-                for cuenta, texto in (
-                    (e.renglones_en_cero, f"{e.renglones_en_cero} conceptos reportados en cero"),
-                    (e.columnas_omitidas, f"{e.columnas_omitidas} columnas"),
-                    (e.texto_recortado, "parte de los textos largos"),
-                )
-                if cuenta
-            ]
-            columnas = [
-                " | ".join([f"{c.inicio} a {c.fin}" if c.inicio else str(c.fin), *c.dimensiones.values()])
-                for c in e.columnas
-            ]
-            compactos.append(
-                EstadoCompacto(
-                    clave=e.clave, titulo=e.titulo, columnas=columnas, filas=filas, omitidos="; ".join(omitidos) or None
-                )
-            )
+        compactos: list[EstadoCompacto] = []
+        disponible = _MAXIMO_ESTADOS
+        for n, e in enumerate(r.estados):
+            compactos.append(_ajustar(e, r.moneda, desde_columna, disponible // (len(r.estados) - n)))
+            disponible -= len(compactos[-1].model_dump_json())
         incluidos = {e.clave for e in compactos}
         return RespuestaEstados(
             emisora=r.entidad,
@@ -647,7 +637,7 @@ class Herramientas:
         desde: Desde = 1,
         maximo_caracteres: Caracteres = 12_000,
     ) -> ContenidoPublicacion:
-        """Texto de una publicación, por páginas del PDF u hojas del Excel."""
+        """Texto de una publicación, por páginas del PDF o partes de los demás formatos."""
         return self._cnbv.publicaciones.leer(id_publicacion, desde=desde, maximo_caracteres=maximo_caracteres)
 
     def consultar_glosario(
@@ -725,6 +715,58 @@ def crear_servidor(cnbv: CNBV | None = None, *, superficies: Iterable[str] | Non
 def _detalle(concepto: Concepto) -> str:
     cobertura = f"{concepto.primer_periodo} a {concepto.ultimo_periodo}" if concepto.ultimo_periodo else "sin valores"
     return f"{concepto.tema}, {concepto.unidad}, {cobertura}"
+
+
+def _ajustar(estado: EstadoFinanciero, moneda: str | None, desde: int, espacio: int) -> EstadoCompacto:
+    """La mayor parte de un estado que cabe en `espacio` caracteres: primero quita columnas y luego recorta textos."""
+    columnas, largo = len(estado.columnas), 3_000
+    while True:
+        compacto = _compactar(estado, moneda, desde, columnas, largo)
+        sobra = len(compacto.model_dump_json()) / espacio
+        if sobra <= 1 or (columnas <= 1 and largo <= 100):
+            return compacto
+        if columnas > 1:
+            columnas = max(1, min(columnas - 1, int(columnas / sobra)))
+        else:
+            largo = max(100, largo // 2)
+
+
+def _compactar(estado: EstadoFinanciero, moneda: str | None, desde: int, columnas: int, largo: int) -> EstadoCompacto:
+    filas: list[list[Celda]] = []
+    recortado = estado.texto_recortado
+    for f in estado.renglones:
+        valores: list[Celda] = []
+        for v in f.valores[:columnas]:
+            if isinstance(v, str) and len(v) > largo:
+                v, recortado = v[:largo] + "…", True
+            valores.append(v)
+        if f.valores and all(v is None for v in valores):
+            continue
+        unidad = f" [{f.unidad}]" if f.unidad and f.unidad != moneda else ""
+        filas.append(["  " * f.nivel + f.etiqueta + unidad, *valores])
+    incluidas = desde - 1 + columnas
+    faltan = estado.columnas_totales - incluidas
+    omitidos = [
+        texto
+        for cuenta, texto in (
+            (estado.renglones_en_cero, f"{estado.renglones_en_cero} conceptos reportados en cero"),
+            (estado.columnas_en_cero, f"{estado.columnas_en_cero} columnas reportadas en cero"),
+            (faltan, f"{faltan} de {estado.columnas_totales} columnas: sigue con `desde_columna`"),
+            (recortado, "parte de los textos largos: completos en leer_envio"),
+        )
+        if cuenta
+    ]
+    return EstadoCompacto(
+        clave=estado.clave,
+        titulo=estado.titulo,
+        columnas=[
+            " | ".join([f"{c.inicio} a {c.fin}" if c.inicio else str(c.fin), *c.dimensiones.values()])
+            for c in estado.columnas[:columnas]
+        ],
+        filas=filas,
+        siguiente_columna=incluidas + 1 if faltan else None,
+        omitidos="; ".join(omitidos) or None,
+    )
 
 
 def _indice(divisiones: Sequence[Division]) -> list[str]:

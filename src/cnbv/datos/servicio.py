@@ -52,6 +52,10 @@ _SIN_NOMBRE = "Sin nombre en el catálogo de la CNBV"
 _GENERICOS = re.compile(
     r"\b(banco|banca|casa de bolsa|casa de cambio|grupo financiero|financiera|mexico|sa|sofipo|sofom)\b"
 )
+_NOTA_CONFLICTO = (
+    "La CNBV publica dos o más valores distintos para una misma clave. Ahí el valor es null y `publicados` los trae"
+    " todos."
+)
 _SISTEMA = frozenset({"sistema", "total", "total sistema", "total del sistema"})
 
 
@@ -72,6 +76,7 @@ class Datos:
         self._sincronizando: dict[str, threading.Lock] = {id_: threading.Lock() for id_ in CONJUNTOS}
         self._catalogo = lru_cache(maxsize=32)(self._leer_catalogo)
         self._valores = lru_cache(maxsize=512)(self._leer_valores)
+        self._ultimos = lru_cache(maxsize=512)(self._leer_ultimos)
 
     # ── catálogo ──
 
@@ -100,6 +105,8 @@ class Datos:
         manifiesto = self._almacen.manifiesto(c.id)
         detalle: dict[str, Any] = self._resumen(c, manifiesto).model_dump()
         detalle["notas"] = list(c.notas)
+        if manifiesto and manifiesto.conflictos:
+            detalle["notas"].append(_NOTA_CONFLICTO)
         if isinstance(c, ConjuntoSeries):
             detalle |= {
                 "tipos_saldo": dict(c.tipos_saldo),
@@ -120,7 +127,7 @@ class Datos:
             }
             if isinstance(c, ConjuntoSeries):
                 temas: dict[tuple[str, str, str], int] = {}
-                for concepto in self._catalogo(manifiesto.id, manifiesto.huella).conceptos.values():
+                for concepto in self._catalogo(manifiesto.id, manifiesto.version).conceptos.values():
                     llave = (concepto.tema, concepto.unidad, concepto.naturaleza)
                     temas[llave] = temas.get(llave, 0) + 1
                 detalle["temas"] = [
@@ -164,7 +171,9 @@ class Datos:
 
     def borrar(self, id_: str) -> bool:
         """Quita un conjunto del disco."""
-        return self._almacen.borrar(_definicion(id_).id)
+        c = _definicion(id_)
+        with self._sincronizando[c.id]:
+            return self._almacen.borrar(c.id)
 
     def archivo(self, id_: str, tabla: str = "datos") -> Path:
         """Ruta del Parquet: `datos`, `conceptos` o `instituciones`. Para leerlo completo con otra herramienta."""
@@ -193,7 +202,7 @@ class Datos:
     ) -> ListaConceptos:
         """Busca conceptos por palabras. Sin texto, los lista en el orden de la CNBV."""
         c, manifiesto = self._series(id_)
-        elementos = list(self._catalogo(c.id, manifiesto.huella).conceptos.values())
+        elementos = list(self._catalogo(c.id, manifiesto.version).conceptos.values())
         if tema:
             propios = [e for e in elementos if normalizar(tema) in normalizar(e.tema)]
             if not propios:
@@ -213,7 +222,7 @@ class Datos:
     ) -> ListaInstituciones:
         """Instituciones de un conjunto, incluidos los agregados que publica la CNBV."""
         c, manifiesto = self._series(id_)
-        elementos = list(self._catalogo(c.id, manifiesto.huella).instituciones.values())
+        elementos = list(self._catalogo(c.id, manifiesto.version).instituciones.values())
         if texto:
             elementos = buscar(texto, elementos, lambda e: f"{e.nombre} {e.id}")
         return ListaInstituciones(
@@ -239,10 +248,10 @@ class Datos:
 
         Conceptos e instituciones se piden por clave, o por nombre si no hay ambigüedad. `ultimos` limita a los
         periodos más recientes. `flujo_mensual` convierte los resultados, que vienen acumulados desde enero, en lo
-        que corresponde a cada periodo.
+        que corresponde a cada periodo. Lo que no es acumulado se entrega igual y una nota lo dice.
         """
         c, manifiesto = self._series(id_)
-        catalogo = self._catalogo(c.id, manifiesto.huella)
+        catalogo = self._catalogo(c.id, manifiesto.version)
         elegidos = _unicos(_resolver_concepto(x, catalogo, c.id) for x in _lista(conceptos, "conceptos"))
         quienes = _unicos(_resolver_institucion(x, catalogo, c.id) for x in _lista(instituciones, "instituciones"))
         saldo = _tipo_saldo(c, tipo_saldo)
@@ -305,19 +314,43 @@ class Datos:
                         )
                     )
         con_datos = {(s.concepto.id, s.institucion.id) for s in series}
-        sin_datos = [
-            f"{k.descripcion} ({k.id}) de {i.nombre} ({i.id})"
-            for k in elegidos
-            for i in quienes
-            if (k.id, i.id) not in con_datos
-        ]
+        notas = _notas_series(c, manifiesto, elegidos, saldo, flujo_mensual)
+        if flujo_mensual:
+            notas += _notas_flujo(elegidos, periodos, manifiesto.periodos)
+        if any(p.valor is None and p.publicados for s in series for p in s.puntos):
+            notas.append(_NOTA_CONFLICTO)
         return ResultadoSeries(
             conjunto=c.id,
             series=series,
-            sin_datos=sin_datos,
-            notas=_notas_series(c, manifiesto, elegidos, saldo, flujo_mensual),
+            sin_datos=self._ausentes(
+                manifiesto, saldo, [(k, i) for k in elegidos for i in quienes if (k.id, i.id) not in con_datos]
+            ),
+            notas=notas,
             fuente=_fuentes(c, manifiesto)[0],
         )
+
+    def _ausentes(
+        self, manifiesto: Manifiesto, saldo: str | None, faltan: Sequence[tuple[Concepto, Institucion]]
+    ) -> list[str]:
+        """Describe cada combinación sin datos en el rango y dice hasta cuándo los hubo."""
+        if not faltan:
+            return []
+        finales = {
+            (f[0], f[1]): f[2]
+            for f in self._sql(
+                f"SELECT concepto, institucion, max(periodo) FROM {self._tabla(manifiesto)}"
+                " WHERE concepto IN (SELECT unnest($conceptos)) AND institucion IN (SELECT unnest($instituciones))"
+                f" {'AND tipo_saldo = $saldo' if saldo else ''} GROUP BY ALL",
+                {"conceptos": [k.id for k, _ in faltan], "instituciones": [i.id for _, i in faltan]}
+                | ({"saldo": saldo} if saldo else {}),
+            )
+        }
+        return [
+            f"{k.descripcion} ({k.id}) de {i.nombre} ({i.id}): "
+            + (f"su último dato es de {escribir_periodo(fin)}" if fin else "la CNBV no publica ninguno")
+            for k, i in faltan
+            for fin in (finales.get((k.id, i.id)),)
+        ]
 
     def comparar(
         self,
@@ -335,15 +368,11 @@ class Datos:
         Los totales del sector y de grupos se devuelven aparte: no compiten por un lugar.
         """
         c, manifiesto = self._series(id_)
-        catalogo = self._catalogo(c.id, manifiesto.huella)
+        catalogo = self._catalogo(c.id, manifiesto.version)
         elegido = _resolver_concepto(concepto, catalogo, c.id)
         saldo = _tipo_saldo(c, tipo_saldo)
-        ultimo = leer_periodo(elegido.ultimo_periodo) if elegido.ultimo_periodo else manifiesto.periodo_final
-        cuando = leer_periodo(periodo) if periodo else ultimo
-        if cuando not in manifiesto.periodos:
-            raise _periodo_ausente(cuando, manifiesto)
-        parametros: dict[str, Any] = {"concepto": elegido.id, "periodo": cuando}
-        condicion = ""
+        parametros: dict[str, Any] = {"concepto": elegido.id}
+        condicion = "concepto = $concepto AND institucion IS NOT NULL"
         if saldo:
             condicion += " AND tipo_saldo = $saldo"
             parametros["saldo"] = saldo
@@ -356,14 +385,19 @@ class Datos:
         for nombre, valor in dimensiones.items():
             condicion += f" AND {nombre} = ${nombre}"
             parametros[nombre] = valor
+        origen = f"FROM {self._tabla(manifiesto)} WHERE {condicion}"
+        ultimo = self._sql(f"SELECT max(periodo) {origen} AND valor IS NOT NULL", parametros)[0][0]
+        cuando = leer_periodo(periodo) if periodo else ultimo or manifiesto.periodo_final
+        if cuando not in manifiesto.periodos:
+            raise _periodo_ausente(cuando, manifiesto)
         columnas = "".join(f", {d}" for d in c.dimensiones)
-        filas = self._sql(
-            f"SELECT institucion, valor{columnas} FROM {self._tabla(manifiesto)}"
-            " WHERE concepto = $concepto AND periodo = $periodo AND valor IS NOT NULL AND institucion IS NOT NULL"
-            f"{condicion}"
+        todas = self._sql(
+            f"SELECT institucion, valor{columnas} {origen} AND periodo = $periodo"
             f" ORDER BY valor {'ASC' if ascendente else 'DESC'}, institucion",
-            parametros,
+            parametros | {"periodo": cuando},
         )
+        filas = [f for f in todas if f[1] is not None]
+        contradictorias = list(dict.fromkeys(f[0] for f in todas if f[1] is None))
         if len({f[0] for f in filas}) < len(filas):
             opciones = {d: sorted({str(f[2 + n]) for f in filas}) for n, d in enumerate(c.dimensiones)}
             detalle = "; ".join(f"{d}: {', '.join(v)}" for d, v in opciones.items() if len(v) > 1)
@@ -375,17 +409,28 @@ class Datos:
         propias = [f for f in filas if not _institucion(catalogo, f[0]).es_agregado]
         totales = [f for f in filas if _institucion(catalogo, f[0]).es_agregado]
         en_catalogo = {i.id for i in catalogo.instituciones.values() if not i.es_agregado}
+        notas = _notas_series(c, manifiesto, [elegido], saldo, False)
+        if not filas and ultimo:
+            notas.append(
+                f"No hay valores en {escribir_periodo(cuando)}; los últimos son de {escribir_periodo(ultimo)}."
+            )
+        if contradictorias:
+            nombres = [_institucion(catalogo, x).nombre for x in contradictorias]
+            notas.append(
+                f"{len(nombres)} no se ordenan porque la CNBV publica dos valores distintos para cada una:"
+                f" {_enumerar(nombres)}. Pide su serie para ver ambos."
+            )
         return Comparacion(
             conjunto=c.id,
             concepto=elegido,
             periodo=escribir_periodo(cuando),
             tipo_saldo=saldo,
-            dimensiones={d: str(filas[0][2 + n]) for n, d in enumerate(c.dimensiones)} if filas else {},
-            instituciones=_posiciones(propias[:limite], catalogo),
-            agregados=_posiciones(totales, catalogo),
+            dimensiones=dimensiones,
+            instituciones=_posiciones(propias[:limite], catalogo, list(c.dimensiones)),
+            agregados=_posiciones(totales, catalogo, list(c.dimensiones)),
             con_dato=len(propias),
-            sin_dato=len(en_catalogo - {f[0] for f in propias}),
-            notas=_notas_series(c, manifiesto, [elegido], saldo, False),
+            sin_dato=len(en_catalogo - {f[0] for f in todas}),
+            notas=notas,
             fuente=_fuentes(c, manifiesto)[0],
         )
 
@@ -404,7 +449,7 @@ class Datos:
         limite: int = 100,
         desplazamiento: int = 0,
     ) -> ResultadoTabla:
-        """Agrupa una tabla. Sin rango de fechas usa el último periodo; nunca suma periodos distintos.
+        """Agrupa una tabla. Sin rango de fechas usa el último periodo que cumpla los filtros; nunca suma periodos.
 
         Los filtros aceptan parte del texto y no distinguen acentos; la respuesta dice qué valores se aplicaron.
         Cada periodo del rango va en sus propias filas, primero el más reciente, y dentro de él `ordenar_por` es una
@@ -441,12 +486,21 @@ class Datos:
                 else:
                     grupos.insert(0, d.nombre)
 
-        periodos = _rango(manifiesto, desde, hasta, None if desde or hasta else 1)
-        parametros: dict[str, Any] = {"inicio": periodos[0], "fin": periodos[-1]}
-        condicion = "periodo BETWEEN $inicio AND $fin"
-        for n, (nombre, valores) in enumerate(aplicados.items()):
-            condicion += f" AND {nombre} IN (SELECT unnest($f{n}))"
-            parametros[f"f{n}"] = valores
+        parametros: dict[str, Any] = {f"f{n}": valores for n, valores in enumerate(aplicados.values())}
+        condicion = "".join(f" AND {nombre} IN (SELECT unnest($f{n}))" for n, nombre in enumerate(aplicados))
+        ultimo = manifiesto.periodo_final
+        if aplicados:
+            consulta = f"SELECT max(periodo) FROM {self._tabla(manifiesto)} WHERE true{condicion}"
+            ultimo = self._sql(consulta, parametros)[0][0]
+            if ultimo is None:
+                raise NoEncontrado(
+                    f"{c.id} no tiene ningún renglón que cumpla todos los filtros a la vez.",
+                    sugerencia="Quita alguno o consulta los valores de cada dimensión.",
+                    detalles={"filtros": aplicados},
+                )
+        periodos = _rango(manifiesto, desde, hasta, None) if desde or hasta else [ultimo]
+        parametros |= {"inicio": periodos[0], "fin": periodos[-1]}
+        condicion = f"periodo BETWEEN $inicio AND $fin{condicion}"
         llaves = ", ".join(["periodo", *grupos])
         calculos = ", ".join(f"{_formula(c, m)} AS {m}" for m in pedidas)
         interna = f"SELECT {llaves}, {calculos} FROM {self._tabla(manifiesto)} WHERE {condicion} GROUP BY {llaves}"
@@ -467,9 +521,31 @@ class Datos:
             filas=[dict(zip(nombres, (escribir_periodo(fila[0]), *fila[1:]), strict=True)) for fila in filas],
             filtros=aplicados,
             pagina=Pagina.de(total, desplazamiento, len(filas)),
-            notas=list(c.notas),
+            notas=[*c.notas, *self._notas_cobertura(c, manifiesto, aplicados, periodos[-1], ultimo)],
             fuente=_fuentes(c, manifiesto)[0],
         )
+
+    def _notas_cobertura(
+        self, c: ConjuntoTabla, manifiesto: Manifiesto, filtros: Mapping[str, Sequence[str]], fin: int, ultimo: int
+    ) -> list[str]:
+        """Avisa qué partes del conjunto no llegan al periodo consultado: sin eso, un total parecería completo."""
+        notas = []
+        if ultimo < fin:
+            notas.append(f"Con esos filtros solo hay datos hasta {escribir_periodo(ultimo)}.")
+        elif ultimo < manifiesto.periodo_final:
+            notas.append(
+                f"Con esos filtros el último periodo con datos es {escribir_periodo(ultimo)}; el conjunto llega a"
+                f" {escribir_periodo(manifiesto.periodo_final)}."
+            )
+        for d in c.dimensiones:
+            if d.nombre != "sector" and not d.separada:
+                continue
+            for valor, final in self._ultimos(manifiesto.id, manifiesto.version, d.nombre):
+                if final < fin and valor in filtros.get(d.nombre, [valor]):
+                    notas.append(
+                        f"No incluye «{valor}» ({d.nombre}) después de {escribir_periodo(final)}: es su último dato."
+                    )
+        return notas
 
     def valores(self, id_: str, dimension: str, texto: str | None = None) -> list[str]:
         """Valores que toma una dimensión de una tabla."""
@@ -478,11 +554,11 @@ class Datos:
         if dimension not in nombres:
             raise _opcion_invalida("dimensión", dimension, nombres, c.id)
         manifiesto = self._manifiesto(c)
-        valores = list(self._valores(manifiesto.id, manifiesto.huella, dimension))
+        valores = list(self._valores(manifiesto.id, manifiesto.version, dimension))
         return buscar(texto, valores, str) if texto else valores
 
     def _resolver_filtro(self, manifiesto: Manifiesto, dimension: str, pedidos: str | Sequence[str]) -> list[str]:
-        existentes = self._valores(manifiesto.id, manifiesto.huella, dimension)
+        existentes = self._valores(manifiesto.id, manifiesto.version, dimension)
         resueltos: list[str] = []
         for pedido in _lista(pedidos, dimension):
             exactos = [v for v in existentes if normalizar(v) == normalizar(pedido)]
@@ -516,14 +592,14 @@ class Datos:
         with self._con.cursor() as cursor:
             return cursor.execute(sql, dict(parametros or {})).fetchall()
 
-    def _vigente(self, id_: str, huella: str) -> Manifiesto:
+    def _vigente(self, id_: str, version: str) -> Manifiesto:
         manifiesto = self._almacen.manifiesto(id_)
         if manifiesto is None:
             raise DatosNoSincronizados(f"El conjunto {id_} se borró durante la consulta.")
-        return manifiesto.model_copy(update={"huella": huella})
+        return manifiesto.model_copy(update={"version": version})
 
-    def _leer_catalogo(self, id_: str, huella: str) -> _Catalogo:
-        manifiesto = self._vigente(id_, huella)
+    def _leer_catalogo(self, id_: str, version: str) -> _Catalogo:
+        manifiesto = self._vigente(id_, version)
         datos = self._tabla(manifiesto)
         cobertura = {
             f[0]: {"primer_periodo": escribir_periodo(f[1]), "ultimo_periodo": escribir_periodo(f[2])}
@@ -567,10 +643,18 @@ class Datos:
         }
         return _Catalogo(conceptos, instituciones)
 
-    def _leer_valores(self, id_: str, huella: str, dimension: str) -> tuple[str, ...]:
-        tabla = self._tabla(self._vigente(id_, huella))
+    def _leer_valores(self, id_: str, version: str, dimension: str) -> tuple[str, ...]:
+        tabla = self._tabla(self._vigente(id_, version))
         filas = self._sql(f"SELECT DISTINCT {dimension} AS v FROM {tabla} WHERE v IS NOT NULL ORDER BY 1")
         return tuple(f[0] for f in filas)
+
+    def _leer_ultimos(self, id_: str, version: str, dimension: str) -> tuple[tuple[str, int], ...]:
+        """Último periodo con datos de cada valor de una dimensión."""
+        tabla = self._tabla(self._vigente(id_, version))
+        filas = self._sql(
+            f"SELECT {dimension} AS v, max(periodo) FROM {tabla} WHERE v IS NOT NULL GROUP BY 1 ORDER BY 1"
+        )
+        return tuple((f[0], f[1]) for f in filas)
 
 
 # ─────────────────────────────── auxiliares ───────────────────────────────
@@ -679,11 +763,23 @@ def _institucion(catalogo: _Catalogo, id_: str) -> Institucion:
     return catalogo.instituciones[id_]
 
 
-def _posiciones(filas: Sequence[tuple[Any, ...]], catalogo: _Catalogo) -> list[PosicionInstitucion]:
+def _posiciones(
+    filas: Sequence[tuple[Any, ...]], catalogo: _Catalogo, dimensiones: Sequence[str]
+) -> list[PosicionInstitucion]:
     return [
-        PosicionInstitucion(lugar=n, institucion=_institucion(catalogo, f[0]), valor=f[1])
+        PosicionInstitucion(
+            lugar=n,
+            institucion=_institucion(catalogo, f[0]),
+            valor=f[1],
+            dimensiones={d: v for d, v in zip(dimensiones, f[2:], strict=True) if v is not None},
+        )
         for n, f in enumerate(filas, 1)
     ]
+
+
+def _enumerar(nombres: Sequence[str], maximo: int = 10) -> str:
+    resto = len(nombres) - maximo
+    return ", ".join(nombres[:maximo]) + (f" y {resto} más" if resto > 0 else "")
 
 
 def _tipo_saldo(c: ConjuntoSeries, pedido: str | None) -> str | None:
@@ -772,6 +868,32 @@ def _notas_series(
         notas.append("Los resultados son acumulados desde enero de cada año.")
     if any(k.unidad == "desconocida" for k in conceptos):
         notas.append("La CNBV no publica la descripción de alguno de los conceptos.")
+    return notas
+
+
+def _notas_flujo(conceptos: Sequence[Concepto], periodos: Sequence[int], calendario: Sequence[int]) -> list[str]:
+    """Qué no se pudo desacumular y cuántos meses abarca cada flujo donde la CNBV no publica todos."""
+    notas = []
+    if otros := [k.descripcion for k in conceptos if k.naturaleza != ACUMULADO]:
+        notas.append(f"Se entrega como se publica, porque no es un acumulado del año: {_enumerar(otros)}.")
+    if len(otros) == len(conceptos):
+        return notas
+    previo_de = {p: a for a, p in pairwise(calendario)}
+    tramos: list[tuple[int, int, int]] = []
+    for p in periodos:
+        # El primer flujo de cada año empieza en enero, aunque el periodo anterior sea más viejo.
+        previo = previo_de.get(p)
+        meses = _meses(p) - _meses(previo) if previo and previo // 100 == p // 100 else p % 100
+        if tramos and tramos[-1][0] == meses:
+            tramos[-1] = (meses, tramos[-1][1], p)
+        else:
+            tramos.append((meses, p, p))
+    if any(meses > 1 for meses, _, _ in tramos):
+        detalle = "; ".join(
+            f"de {escribir_periodo(a)} a {escribir_periodo(b)}, {meses} {'mes' if meses == 1 else 'meses'}"
+            for meses, a, b in tramos
+        )
+        notas.append(f"La CNBV no publica todos los meses. Cada flujo abarca: {detalle}.")
     return notas
 
 

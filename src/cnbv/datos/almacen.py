@@ -1,8 +1,8 @@
 """Almacén local: un directorio por conjunto, con versiones inmutables y un manifiesto.
 
     conjuntos/<id>/manifiesto.json        versión vigente y su procedencia
-    conjuntos/<id>/<huella>/datos.parquet
-    conjuntos/<id>/<huella>/conceptos.parquet, instituciones.parquet
+    conjuntos/<id>/<version>/datos.parquet
+    conjuntos/<id>/<version>/conceptos.parquet, instituciones.parquet
 
 Una versión se escribe completa en un directorio temporal, se renombra y al final se reemplaza el manifiesto.
 Quien consulta lee siempre una versión entera, aunque otro proceso esté sincronizando.
@@ -11,6 +11,7 @@ Quien consulta lee siempre una versión entera, aunque otro proceso esté sincro
 from __future__ import annotations
 
 import shutil
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -22,6 +23,8 @@ from pydantic import BaseModel, ValidationError
 from cnbv.transporte import escribir_atomico
 
 _VERSIONES_CONSERVADAS = 2
+_ABANDONADO = 24 * 3600
+"""Segundos tras los que un directorio temporal es resto de un proceso que murió."""
 
 
 class ArchivoFuente(BaseModel):
@@ -39,6 +42,9 @@ class Manifiesto(BaseModel):
 
     id: str
     huella: str
+    """Resume los archivos de la CNBV y la receta con que se leyeron. Si no cambia, no hay nada que descargar."""
+    version: str
+    """Carpeta de esta publicación. Cada una estrena la suya, aunque repita la huella."""
     sincronizado: datetime
     fuentes: list[ArchivoFuente]
     renglones: int
@@ -68,13 +74,16 @@ class Almacen:
         return manifiesto if self.ruta(manifiesto, "datos").is_file() else None
 
     def ruta(self, manifiesto: Manifiesto, tabla: str) -> Path:
-        return self.directorio / manifiesto.id / manifiesto.huella / f"{tabla}.parquet"
+        return self.directorio / manifiesto.id / manifiesto.version / f"{tabla}.parquet"
 
     @contextmanager
     def preparar(self, id_: str) -> Iterator[Path]:
         """Directorio temporal en el mismo disco, que se borra al salir."""
         base = self.directorio / id_
         base.mkdir(parents=True, exist_ok=True)
+        for resto in base.glob(".preparando-*"):
+            if time.time() - resto.stat().st_mtime > _ABANDONADO:
+                shutil.rmtree(resto, ignore_errors=True)
         temporal = Path(mkdtemp(dir=base, prefix=".preparando-"))
         try:
             yield temporal
@@ -83,11 +92,8 @@ class Almacen:
 
     def publicar(self, manifiesto: Manifiesto, preparado: Path) -> None:
         """Convierte un directorio preparado en la versión vigente."""
-        destino = self.directorio / manifiesto.id / manifiesto.huella
-        if destino.exists():  # Otro proceso publicó la misma versión.
-            shutil.rmtree(preparado)
-        else:
-            preparado.rename(destino)
+        destino = self.directorio / manifiesto.id / manifiesto.version
+        preparado.rename(destino)
         escribir_atomico(
             self.directorio / manifiesto.id / "manifiesto.json", manifiesto.model_dump_json(indent=1).encode()
         )
@@ -96,9 +102,6 @@ class Almacen:
         for vieja in versiones[_VERSIONES_CONSERVADAS:]:
             if vieja != destino:
                 shutil.rmtree(vieja, ignore_errors=True)
-
-    def borrar_version(self, manifiesto: Manifiesto) -> None:
-        shutil.rmtree(self.directorio / manifiesto.id / manifiesto.huella, ignore_errors=True)
 
     def borrar(self, id_: str) -> bool:
         """Elimina un conjunto del disco."""

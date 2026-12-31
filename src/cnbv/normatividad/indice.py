@@ -15,7 +15,7 @@ from cnbv.errores import FormatoInesperado
 from cnbv.normatividad.segmentos import Segmentado, clave_articulo, fecha_de
 from cnbv.texto import raices
 
-ESQUEMA = 1
+ESQUEMA = 2
 """Se sube al cambiar las tablas o la forma de dividir; un índice de otra versión se vuelve a crear."""
 
 _TABLAS = """
@@ -29,7 +29,7 @@ CREATE TABLE seccion (
     clave TEXT NOT NULL, numero TEXT NOT NULL, etiqueta TEXT NOT NULL, ruta TEXT NOT NULL, marcas TEXT NOT NULL
 );
 CREATE INDEX seccion_clave ON seccion (documento, clave);
-CREATE TABLE pasaje (id INTEGER PRIMARY KEY, seccion INTEGER NOT NULL, pagina INTEGER NOT NULL, texto TEXT NOT NULL);
+CREATE TABLE pasaje (id INTEGER PRIMARY KEY, seccion INTEGER NOT NULL, cortes TEXT NOT NULL, texto TEXT NOT NULL);
 CREATE INDEX pasaje_seccion ON pasaje (seccion);
 CREATE VIRTUAL TABLE busqueda USING fts5 (titulo, encabezado, texto, tokenize = 'unicode61');
 """
@@ -58,13 +58,22 @@ class SeccionIndexada:
 
 
 @dataclass(frozen=True, slots=True)
+class Pasaje:
+    texto: str
+    cortes: tuple[tuple[int, int], ...]
+    """Dónde empieza cada página dentro del texto: posición y número de página."""
+
+    def pagina(self, posicion: int) -> int:
+        return next(p for inicio, p in reversed(self.cortes) if inicio <= posicion)
+
+
+@dataclass(frozen=True, slots=True)
 class Candidato:
     """Un pasaje que coincide con la búsqueda."""
 
     seccion: SeccionIndexada
-    pasaje: int
-    pagina: int
-    texto: str
+    id: int
+    pasaje: Pasaje
     bm25: float
     """Mayor es mejor."""
     contexto: str
@@ -76,6 +85,9 @@ class Indice:
     def __init__(self, archivo: Path) -> None:
         self._archivo = archivo
         self._escritura = threading.RLock()
+        # SQLite suelta el GIL en cada renglón. Con varios hilos leyendo a la vez pasan más tiempo disputándolo que
+        # trabajando: por turnos, ocho búsquedas simultáneas terminan seis veces antes.
+        self._lectura = threading.Lock()
 
     @contextmanager
     def _conexion(self) -> Iterator[sqlite3.Connection]:
@@ -146,9 +158,10 @@ class Indice:
                     (id_, orden, s.clase, clave_articulo(s.numero), s.numero, s.etiqueta, s.ruta, marcas),
                 ).lastrowid
                 encabezado = " ".join(raices(f"{s.etiqueta} {s.ruta}"))
-                for pagina, texto in s.pasajes():
+                for cortes, texto in s.pasajes():
                     pasaje = conexion.execute(
-                        "INSERT INTO pasaje (seccion, pagina, texto) VALUES (?, ?, ?)", (seccion, pagina, texto)
+                        "INSERT INTO pasaje (seccion, cortes, texto) VALUES (?, ?, ?)",
+                        (seccion, json.dumps(cortes), texto),
                     ).lastrowid
                     conexion.execute(
                         "INSERT INTO busqueda (rowid, titulo, encabezado, texto) VALUES (?, ?, ?, ?)",
@@ -175,7 +188,7 @@ class Indice:
     def documentos(self) -> dict[str, DocumentoIndexado]:
         if not self._archivo.exists():
             return {}
-        with self._conexion() as conexion:
+        with self._lectura, self._conexion() as conexion:
             filas = conexion.execute("SELECT id, titulo, huella, version, actualizado, consultado FROM documento")
             return {
                 f[0]: DocumentoIndexado(
@@ -189,13 +202,13 @@ class Indice:
 
     def cuentas(self) -> tuple[int, int]:
         """Secciones y pasajes guardados."""
-        with self._conexion() as conexion:
+        with self._lectura, self._conexion() as conexion:
             consulta = "SELECT (SELECT count(*) FROM seccion), (SELECT count(*) FROM pasaje)"
             secciones, pasajes = conexion.execute(consulta).fetchone()
             return int(secciones), int(pasajes)
 
     def secciones(self, documento: str, clase: str | None = None) -> list[SeccionIndexada]:
-        with self._conexion() as conexion:
+        with self._lectura, self._conexion() as conexion:
             filas = conexion.execute(
                 "SELECT id, documento, orden, clase, numero, etiqueta, ruta, marcas FROM seccion"
                 " WHERE documento = ? AND clase = coalesce(?, clase) ORDER BY orden",
@@ -206,15 +219,15 @@ class Indice:
     def por_clave(self, documento: str, clave: str) -> list[SeccionIndexada]:
         return [s for s in self.secciones(documento) if clave_articulo(s.numero) == clave]
 
-    def pasajes(self, secciones: Sequence[int]) -> list[tuple[int, str]]:
-        """Página y texto de los pasajes de varias secciones, en orden."""
+    def pasajes(self, secciones: Sequence[int]) -> list[Pasaje]:
+        """Los pasajes de varias secciones, en orden."""
         lugares = ", ".join("?" * len(secciones))
-        with self._conexion() as conexion:
-            consulta = f"SELECT pagina, texto FROM pasaje WHERE seccion IN ({lugares}) ORDER BY id"
-            return [(int(p), str(t)) for p, t in conexion.execute(consulta, list(secciones))]
+        with self._lectura, self._conexion() as conexion:
+            consulta = f"SELECT texto, cortes FROM pasaje WHERE seccion IN ({lugares}) ORDER BY id"
+            return [_pasaje(*f) for f in conexion.execute(consulta, list(secciones))]
 
     def referencias(self, documento: str) -> dict[int, tuple[str, date | None]]:
-        with self._conexion() as conexion:
+        with self._lectura, self._conexion() as conexion:
             consulta = "SELECT marca, descripcion, fecha FROM referencia WHERE documento = ? ORDER BY marca"
             return {
                 m: (d, date.fromisoformat(f) if f else None) for m, d, f in conexion.execute(consulta, (documento,))
@@ -222,11 +235,11 @@ class Indice:
 
     def buscar(self, expresion: str, documentos: Sequence[str], clases: Sequence[str], maximo: int) -> list[Candidato]:
         """Los pasajes con mejor BM25. Quien llama los reordena."""
-        with self._conexion() as conexion:
+        with self._lectura, self._conexion() as conexion:
             filas = conexion.execute(
                 """
-                SELECT s.id, s.documento, s.orden, s.clase, s.numero, s.etiqueta, s.ruta, s.marcas, p.id, p.pagina,
-                    p.texto, -bm25(busqueda, 2.0, 4.0, 1.0) AS puntaje, busqueda.titulo || ' ' || busqueda.encabezado,
+                SELECT s.id, s.documento, s.orden, s.clase, s.numero, s.etiqueta, s.ruta, s.marcas, p.id, p.texto,
+                    p.cortes, -bm25(busqueda, 2.0, 4.0, 1.0) AS puntaje, busqueda.titulo || ' ' || busqueda.encabezado,
                     busqueda.texto
                 FROM busqueda JOIN pasaje p ON p.id = busqueda.rowid JOIN seccion s ON s.id = p.seccion
                 WHERE busqueda MATCH ? AND s.documento IN (SELECT value FROM json_each(?))
@@ -237,7 +250,7 @@ class Indice:
                 """,
                 (expresion, json.dumps(list(documentos)), json.dumps(list(clases)), maximo),
             )
-            return [Candidato(_seccion(f[:8]), *f[8:]) for f in filas]
+            return [Candidato(_seccion(f[:8]), f[8], _pasaje(f[9], f[10]), *f[11:]) for f in filas]
 
 
 def _seccion(f: Sequence[object]) -> SeccionIndexada:
@@ -246,6 +259,10 @@ def _seccion(f: Sequence[object]) -> SeccionIndexada:
         int(str(id_)), str(documento), int(str(orden)), str(clase), str(numero), str(etiqueta), str(ruta),
         tuple(json.loads(str(marcas))),
     )  # fmt: skip
+
+
+def _pasaje(texto: str, cortes: str) -> Pasaje:
+    return Pasaje(texto, tuple((inicio, pagina) for inicio, pagina in json.loads(cortes)))
 
 
 def _iso(valor: date | datetime | None) -> str | None:

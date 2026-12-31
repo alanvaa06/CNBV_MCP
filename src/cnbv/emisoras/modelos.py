@@ -100,9 +100,13 @@ class EstadoFinanciero(Modelo):
     titulo: str
     columnas: list[ColumnaEstado]
     renglones: list[RenglonEstado]
-    columnas_omitidas: int = Field(0, description="Columnas que no cupieron en la respuesta")
+    columnas_totales: int = Field(description="Columnas que tiene el estado completo")
+    siguiente_columna: int | None = Field(
+        None, description="Valor de `desde_columna` con que continúa; null si ya están todas"
+    )
     renglones_en_cero: int = Field(0, description="Conceptos omitidos porque la emisora los reportó en cero")
-    texto_recortado: bool = False
+    columnas_en_cero: int = Field(0, description="Columnas omitidas porque todo lo reportado en ellas es cero")
+    texto_recortado: bool = Field(False, description="Si se cortó algún texto; completo está en el texto del envío")
 
 
 class EstadoDisponible(Modelo):
@@ -121,6 +125,14 @@ class ReporteXBRL(Modelo):
     estados: list[EstadoFinanciero]
 
 
+class SeccionEnvio(Modelo):
+    parte: int = Field(description="Parte en que empieza")
+    titulo: str
+
+
 class ContenidoEnvio(Modelo):
     envio: DetalleEnvio
     contenido: FragmentoTexto
+    indice: list[SeccionEnvio] = Field(
+        [], description="Notas y documentos de un reporte XBRL. Solo viene al leer desde la primera parte"
+    )

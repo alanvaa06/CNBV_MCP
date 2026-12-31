@@ -101,13 +101,13 @@ class Publicaciones:
     def archivo(self, id_: str) -> Path:
         """Descarga una publicación y devuelve dónde quedó."""
         fila = self._fila(id_)
-        destino = self._directorio / f"{fila['id']}-{fila['huella'][:8]}{fila['formato']}"
+        destino = self._directorio / f"{fila['id']}-{fila['huella']}{fila['formato']}"
         if not destino.exists():
             escribir_atomico(destino, self._transporte.pedir("GET", fila["url"]).content)
         return destino
 
     def leer(self, id_: str, *, desde: int = 1, maximo_caracteres: int = 20_000) -> ContenidoPublicacion:
-        """Texto de una publicación, por páginas del PDF u hojas del Excel."""
+        """Texto de una publicación, por páginas del PDF o partes de los demás formatos."""
         fila = self._fila(id_)
         unidad, partes = leer_partes(fila["nombre"], self.archivo(id_).read_bytes())
         return ContenidoPublicacion(

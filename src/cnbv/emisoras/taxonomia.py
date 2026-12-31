@@ -18,6 +18,8 @@ from pydantic import BaseModel
 from cnbv.errores import FormatoInesperado
 
 SERVIDOR = "taxonomiasxbrl.cnbv.gob.mx"
+_SERVIDOR_ANTERIOR = "emisnet.bmv.com.mx"
+"""Aquí apuntan los reportes de 2015 a 2018. La CNBV publica esas mismas taxonomías en las mismas rutas."""
 
 _XS = "{http://www.w3.org/2001/XMLSchema}"
 _LINK = "{http://www.xbrl.org/2003/linkbase}"
@@ -36,7 +38,14 @@ _OMITIBLES = re.compile(r"/(?:formula/|(?:cal|def|ref|gre|doc|dim)_)")
 _CLAVE = re.compile(r"^\s*\[(\w+)\]\s*(.+?)\s*$", re.S)
 _MAXIMO_ARCHIVOS = 600
 
-ANALIZADOR = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, remove_comments=True)
+ANALIZADOR = etree.XMLParser(
+    resolve_entities=False,
+    no_network=True,
+    load_dtd=False,
+    remove_comments=True,
+    # Los reportes anuales llevan sus PDF dentro de un solo elemento, que rebasa el tope normal de 10 MB.
+    huge_tree=True,
+)
 
 
 class ConceptoXBRL(BaseModel):
@@ -63,6 +72,14 @@ class Taxonomia(BaseModel):
         if definido is None:
             return concepto
         return definido.etiquetas.get(rol) or definido.etiqueta
+
+
+def direccion(referencia: str, base: str = "") -> str:
+    """Dirección absoluta de un archivo de taxonomía, en el servidor de la CNBV si es de los que ella publica."""
+    partes = urlsplit(urljoin(base, referencia))
+    if partes.hostname in (SERVIDOR, _SERVIDOR_ANTERIOR):
+        partes = partes._replace(scheme="https", netloc=SERVIDOR)
+    return partes.geturl()
 
 
 def compilar(url: str, leer: Callable[[str], bytes]) -> Taxonomia:
@@ -151,7 +168,7 @@ def _enlazados(base: str, documento: etree._Element) -> Iterable[str]:
     referencias = [e.get("schemaLocation") for e in documento.iter(f"{_XS}import", f"{_XS}include")]
     referencias += [e.get(f"{_XLINK}href") for e in documento.iter(f"{_LINK}linkbaseRef", f"{_LINK}loc")]
     for referencia in referencias:
-        absoluta = urldefrag(urljoin(base, referencia or "")).url
+        absoluta = urldefrag(direccion(referencia or "", base)).url
         if urlsplit(absoluta).hostname == SERVIDOR and not _OMITIBLES.search(absoluta):
             yield absoluta
 
@@ -159,7 +176,7 @@ def _enlazados(base: str, documento: etree._Element) -> Iterable[str]:
 def _localizadores(base: str, enlace: etree._Element) -> dict[str | None, list[str]]:
     destinos: dict[str | None, list[str]] = defaultdict(list)
     for loc in enlace.iterfind(f"{_LINK}loc"):
-        destinos[loc.get(f"{_XLINK}label")].append(urljoin(base, loc.get(f"{_XLINK}href") or ""))
+        destinos[loc.get(f"{_XLINK}label")].append(direccion(loc.get(f"{_XLINK}href") or "", base))
     return destinos
 
 

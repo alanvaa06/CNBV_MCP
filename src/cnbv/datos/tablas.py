@@ -237,13 +237,7 @@ COMERCIAL = (
         razones=(_IMOR, _TASA),
         filtro="""length("clave_institucion") > 3 AND "tipo_cartera" NOT ILIKE '%total%' AND "EdoMun" <> '-1'""",
         descarga_mb=187,
-        notas=(
-            _NOTA_DETALLE,
-            _NOTA_NO_ADITIVO,
-            _NOTA_MORA,
-            "Suma menos que los demás archivos de cartera comercial (4.6 % menos en octubre de 2026) y la CNBV no"
-            " explica la diferencia. Para totales usa comercial.tipo_cartera.",
-        ),
+        notas=(_NOTA_DETALLE, _NOTA_NO_ADITIVO, _NOTA_MORA),
     ),
     ConjuntoTabla(
         id="comercial.detalle",
@@ -420,11 +414,7 @@ CONSUMO = (
         razones=(_IMOR, _TASA, _COBERTURA),
         periodicidad="bimestral",
         descarga_mb=29,
-        notas=(
-            _NOTA_DETALLE,
-            "Suma menos que los demás archivos de cartera de consumo (10 % menos en agosto de 2026) y la CNBV no"
-            " explica la diferencia. Para totales usa consumo.historico.",
-        ),
+        notas=(_NOTA_DETALLE,),
     ),
 )
 
@@ -800,7 +790,7 @@ GENERO = (
             Razon("tasa", "tasa_saldo", "base_tasa", "% anual", "Tasa promedio ponderada por saldo", factor=100),
             _LTV,
         ),
-        periodicidad="irregular",
+        periodicidad="bimestral",
         descarga_mb=120,
     ),
     ConjuntoTabla(
@@ -826,7 +816,7 @@ GENERO = (
             _num("saldo", "Saldo del producto", _PESOS, "Saldo de las cuentas"),
             _num("cuentas", "Número de cuentas", "cuentas", "Número de cuentas"),
         ),
-        periodicidad="irregular",
+        periodicidad="bimestral",
         descarga_mb=10,
     ),
     ConjuntoTabla(
@@ -847,7 +837,7 @@ GENERO = (
             _texto("estado", "Entidad Federativa", "Entidad federativa"),
         ),
         medidas=(_num("numero", "Dato", "número", "Personas, tarjetas u operaciones, según el concepto"),),
-        periodicidad="irregular",
+        periodicidad="bimestral",
         descarga_mb=2,
     ),
     ConjuntoTabla(
@@ -900,7 +890,7 @@ GENERO = (
             *_tasa_genero("Ponderador", "dat_saldo_insoluto"),
         ),
         razones=(_MORA_VIVIENDA, _TASA),
-        periodicidad="irregular",
+        periodicidad="mensual",
         descarga_mb=5,
     ),
     ConjuntoTabla(
@@ -926,7 +916,7 @@ GENERO = (
             *_tasa_genero("Tasa x saldo", "Saldo al final de periodo"),
         ),
         razones=(_TASA,),
-        periodicidad="irregular",
+        periodicidad="mensual",
         descarga_mb=50,
     ),
     ConjuntoTabla(

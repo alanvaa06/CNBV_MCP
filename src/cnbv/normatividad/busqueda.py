@@ -111,7 +111,7 @@ def ordenar(candidatos: Sequence[Candidato], terminos: Sequence[Termino]) -> lis
         previo = mejores.get(c.seccion.id)
         if previo is None or puntaje > previo.puntaje:
             mejores[c.seccion.id] = Ordenado(c, tuple(ausentes), puntaje)
-    return sorted(mejores.values(), key=lambda o: (-o.puntaje, o.candidato.pasaje))
+    return sorted(mejores.values(), key=lambda o: (-o.puntaje, o.candidato.id))
 
 
 def _posiciones(palabras: Sequence[str], termino: Termino) -> list[int]:
@@ -138,19 +138,19 @@ def _ventana(posiciones: Sequence[Sequence[int]]) -> int:
     return mejor
 
 
-def extracto(texto: str, terminos: Sequence[Termino], largo: int = 700) -> str:
-    """La parte del pasaje con más palabras buscadas, sin cortar palabras."""
-    corrido = " ".join(texto.split())
-    if len(corrido) <= largo:
-        return corrido
+def extracto(texto: str, terminos: Sequence[Termino], largo: int = 700) -> tuple[str, int]:
+    """La parte del pasaje con más palabras buscadas, sin cortar palabras, y dónde está la primera de ellas."""
+    corrido = texto.replace("\n", " ")
     claves = {p for t in terminos for f in t.formas for p in f}
     aciertos = [(m.start(), r) for m in re.finditer(r"\w+", corrido) for r in raices(m[0]) if r in claves]
     # Cuentan las palabras distintas: un tramo con las tres vale más que uno que repite la misma.
-    inicio = max(
+    acierto = max(
         (a for a, _ in aciertos), key=lambda a: len({r for b, r in aciertos if a <= b < a + largo - 120}), default=0
     )
-    inicio = max(0, min(inicio - 80, len(corrido) - largo))
+    if len(corrido) <= largo:
+        return corrido, acierto
+    inicio = max(0, min(acierto - 80, len(corrido) - largo))
     if inicio:
         inicio = corrido.find(" ", inicio) + 1
     fin = corrido.rfind(" ", inicio, inicio + largo) if inicio + largo < len(corrido) else len(corrido)
-    return ("…" if inicio else "") + corrido[inicio:fin] + ("…" if fin < len(corrido) else "")
+    return ("…" if inicio else "") + corrido[inicio:fin] + ("…" if fin < len(corrido) else ""), acierto

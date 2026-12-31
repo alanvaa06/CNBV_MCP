@@ -99,13 +99,16 @@ class Registro:
 
     def entidad(self, clave: str) -> DetalleEntidad:
         """Una entidad por su clave CASFIM, con el grupo o la federación a que pertenece."""
-        numero = clave.strip().zfill(6)
+        # La mayoría de las claves tiene seis dígitos; las de algunos sectores, cinco.
+        pedidas = (clave.strip(), clave.strip().zfill(6))
         padron = self._cache.obtener("registro/padron/1", _VIGENCIA, self._leer_padron).valor
-        fila = next((f for f in padron if f["clave"] == numero), None)
+        fila = next((f for p in pedidas for f in padron if f["clave"] == p), None)
         if fila is None:
             raise NoEncontrado(
                 f"No hay una entidad con la clave CASFIM {clave!r}.", sugerencia="Búscala por nombre para ver su clave."
             )
+
+        numero: str = fila["clave"]
 
         def producir() -> dict[str, str | None]:
             # La ficha trae además el nombre del responsable, domicilio y teléfonos: no se recogen.

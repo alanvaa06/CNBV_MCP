@@ -78,11 +78,15 @@ def _mostrar(respuesta: BaseModel | Sequence[BaseModel], tabla: Callable[[], Non
         typer.echo(json.dumps([r.model_dump(mode="json") for r in respuesta], ensure_ascii=False, indent=2))
 
 
+_COLUMNAS = 6
+"""Columnas de un estado financiero que se leen bien en una terminal; las demás van en otra tabla, abajo."""
+
+
 def _tabla(columnas: Sequence[str], filas: Sequence[Sequence[Any]], pie: str = "") -> None:
     tabla = Table(box=None, header_style="bold", pad_edge=False)
     numericas = {i for i in range(len(columnas)) if any(isinstance(f[i], int | float) for f in filas)}
     for i, columna in enumerate(columnas):
-        tabla.add_column(columna, justify="right" if i in numericas else "left", overflow="fold")
+        tabla.add_column(_celda(columna), justify="right" if i in numericas else "left", overflow="fold")
     for fila in filas:
         tabla.add_row(*(_celda(v) for v in fila))
     _salida.print(tabla)
@@ -329,20 +333,38 @@ def emisoras_reporte(
     emisora: str,
     trimestre: Annotated[str | None, typer.Option(help="AAAA-T, por ejemplo 2026-3")] = None,
     estado: Annotated[list[str] | None, typer.Option(help="Clave del estado; se puede repetir.")] = None,
+    desde_columna: Annotated[int, typer.Option(min=1, help="Continúa un estado con muchas columnas.")] = 1,
 ) -> None:
     """Estados financieros del reporte trimestral (XBRL)."""
     with _cliente() as cnbv:
         r = cnbv.emisoras.reporte(
-            emisora, trimestre=trimestre, estados=estado or ESTADOS_PRINCIPALES, omitir_ceros=not _en_json
+            emisora,
+            trimestre=trimestre,
+            estados=estado or ESTADOS_PRINCIPALES,
+            omitir_ceros=not _en_json,
+            desde_columna=desde_columna,
         )
 
         def imprimir() -> None:
             for e in r.estados:
-                columnas = [str(c.fin) if c.inicio is None else f"{c.inicio} a {c.fin}" for c in e.columnas]
+                columnas = [
+                    "\n".join([str(c.fin) if c.inicio is None else f"{c.inicio} a {c.fin}", *c.dimensiones.values()])
+                    for c in e.columnas
+                ]
                 vacia = [None] * len(columnas)
-                filas = [("  " * f.nivel + f.etiqueta, *(f.valores or vacia)) for f in e.renglones]
                 _salida.print(f"\n{e.titulo} ({r.moneda})", style="bold", markup=False)
-                _tabla(("", *columnas), filas)
+                for i in range(0, len(columnas), _COLUMNAS):
+                    filas = [
+                        ("  " * f.nivel + f.etiqueta, *(f.valores or vacia)[i : i + _COLUMNAS])
+                        for f in e.renglones
+                        if not f.valores or any(v is not None for v in f.valores[i : i + _COLUMNAS])
+                    ]
+                    _tabla(("", *columnas[i : i + _COLUMNAS]), filas)
+                if e.siguiente_columna:
+                    _salida.print(
+                        f"Son {e.columnas_totales} columnas: sigue con --estado {e.clave}"
+                        f" --desde-columna {e.siguiente_columna}."
+                    )
 
         _mostrar(r, imprimir)
 

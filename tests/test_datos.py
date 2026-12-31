@@ -7,6 +7,7 @@ import pytest
 
 from cnbv import CNBV, Configuracion
 from cnbv.datos.catalogo import ConjuntoSeries, ConjuntoTabla
+from cnbv.datos.ingesta import unidad_y_naturaleza
 from cnbv.datos.servicio import CONJUNTOS
 from cnbv.errores import DatosNoSincronizados, FormatoInesperado, LimiteExcedido, NoEncontrado, ParametroInvalido
 from cnbv.transporte import validar_url
@@ -47,14 +48,35 @@ def test_sincroniza_y_no_vuelve_a_descargar_lo_que_no_cambio(cnbv: CNBV, sitio: 
     primero = cnbv.datos.sincronizar(SERIES)
     assert (primero.actualizado, primero.renglones) == (True, 360)
     assert (primero.periodo_inicial, primero.periodo_final) == ("2025-08", "2026-10")
-    descargas = sitio.pedidas("cat_conceptos_40.csv")
-
     assert not cnbv.datos.sincronizar(SERIES).actualizado
-    assert sitio.pedidas("cat_conceptos_40.csv") == descargas
 
     contenido, _ = sitio.archivos[ZIP_SERIES]
     sitio.publicar(ZIP_SERIES, contenido, etag='"2"')
     assert cnbv.datos.sincronizar(SERIES).actualizado
+
+
+def test_detecta_que_solo_cambio_un_catalogo(cnbv: CNBV, sitio: SitioCNBV) -> None:
+    cnbv.datos.sincronizar(SERIES)
+    url = next(u for u in sitio.archivos if u.endswith("cat_instituciones_40.csv"))
+    contenido, _ = sitio.archivos[url]
+    sitio.publicar(url, contenido.replace(b"BBVA M", b"BBVA de M"), etag='"2"')
+    assert cnbv.datos.sincronizar(SERIES).actualizado
+    assert "BBVA de México" in {i.nombre for i in cnbv.datos.instituciones(SERIES).instituciones}
+
+
+def test_si_falla_al_publicar_queda_la_version_anterior(cnbv: CNBV, monkeypatch: pytest.MonkeyPatch) -> None:
+    cnbv.datos.sincronizar(SERIES)
+
+    def sin_disco(*_: object) -> None:
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr("cnbv.datos.almacen.escribir_atomico", sin_disco)
+        with pytest.raises(OSError, match="No space"):
+            cnbv.datos.sincronizar(SERIES, forzar=True)
+    assert cnbv.datos.conjunto(SERIES).renglones == 360
+    assert cnbv.datos.sincronizar(SERIES, forzar=True).actualizado
+    assert not cnbv.datos.sincronizar(SERIES).actualizado
 
 
 def test_un_formato_nuevo_no_toca_la_version_guardada(cnbv: CNBV, sitio: SitioCNBV) -> None:
@@ -100,6 +122,8 @@ CAPITALIZACION = {
         b"40,Capital,2,4030182,Capital neto,0,1\n"
         b"40,Capital,2,4030190,Capital neto,0,2\n"
         b"40,Capital,2,4030200,Capital discontinuado,0,3\n"
+        b"40,Capital,2,4030212,Capital basico,0,4\n"
+        b"40,Informacion operativa,3,392,Empleados externos,1,5\n"
     ),
     "catalogo_instituciones_040C.csv": (
         b"sector,institucion,descripcion,orden\n40,65,G-7,1\n40,040012,BBVA,2\n40,040072,Banorte,3\n"
@@ -111,6 +135,8 @@ CAPITALIZACION = {
         b'4030182,"",202610,99\n'
         b'4021750,"040012",202610,18.5\n4021750,"040012",202610,19.5\n'
         b'4030200,"040012",202609,7\n'
+        b'4030212,"65",202610,6\n4030212,"65",202610,30\n4030212,"65",202610,24\n'
+        b'392,"040012",202610,7\n392,"040012",202610,12\n'
     ),
 }
 
@@ -129,10 +155,21 @@ def test_los_repetidos_se_unen_aunque_parte_de_la_llave_este_vacia(cnbv: CNBV, c
         f" FROM '{cnbv.datos.archivo(capitalizacion)}' WHERE renglones > 1 OR institucion IN ('65') ORDER BY ALL"
     ).fetchall()
     assert filas == [
-        ("4021750", "040012", 202610, None, 2, [18.5, 19.5]),  # Un índice no se suma: es una contradicción.
+        # A un desglose de conteos le faltan renglones, porque la CNBV quita los idénticos: no se suma.
+        ("392", "040012", 202610, None, 2, [7.0, 12.0]),
+        ("4021750", "040012", 202610, None, 2, [18.5, 19.5]),  # Un índice tampoco: es una contradicción.
         ("4030182", "65", 202610, 7.0, 3, [1.0, 2.0, 4.0]),
+        # En el capital básico el desglose trae también su total.
+        ("4030212", "65", 202610, 30.0, 3, [6.0, 24.0, 30.0]),
     ]
-    assert cnbv.datos.conjunto(capitalizacion).renglones == 7
+    assert cnbv.datos.conjunto(capitalizacion).renglones == 9
+    assert "dos o más valores" in cnbv.datos.conjunto(capitalizacion).notas[-1]
+
+
+def test_comparar_no_esconde_las_cifras_contradictorias(cnbv: CNBV, capitalizacion: str) -> None:
+    r = cnbv.datos.comparar(capitalizacion, "ICAP", periodo="2026-10")
+    assert (r.instituciones, r.con_dato, r.sin_dato) == ([], 0, 1)
+    assert "dos valores distintos para cada una: BBVA" in r.notas[-1]
 
 
 def test_un_valor_sin_institucion_no_se_atribuye_a_nadie(cnbv: CNBV, capitalizacion: str) -> None:
@@ -266,3 +303,91 @@ def test_los_valores_del_usuario_no_llegan_al_sql(cnbv: CNBV) -> None:
         cnbv.datos.tabla(VIVIENDA, agrupar=["institucion; DROP TABLE x"])
     with pytest.raises(ParametroInvalido):
         cnbv.datos.tabla(VIVIENDA, medidas=["saldo"], ordenar_por="1; DROP TABLE x")
+
+
+# ── lo que se deduce, porque la CNBV no lo publica ──
+
+
+@pytest.mark.parametrize(
+    ("tema", "descripcion", "naturaleza"),
+    [
+        ("Balance general", "Activo", "saldo"),
+        ("Estado de resultados", "Resultado neto", "acumulado_en_el_ejercicio"),
+        ("Resultados (IFC)", "Comisiones cobradas", "acumulado_en_el_ejercicio"),
+        ("Cambios en el capital contable", "Decreto de dividendos", "acumulado_en_el_ejercicio"),
+        ("Cambios en el capital contable", "Saldo al ___ de ___", "saldo"),
+        ("Movimientos de las reservas", "CARGOS", "movimiento"),
+        ("Movimientos de las reservas", "Saldo final del mes", "saldo"),
+        ("Bienes adjudicados", "Total", "segun_tipo_de_saldo"),
+    ],
+)
+def test_naturaleza_segun_tema_y_nombre(tema: str, descripcion: str, naturaleza: str) -> None:
+    assert unidad_y_naturaleza(tema, descripcion, False, "%") == ("pesos", naturaleza)
+
+
+def test_el_flujo_dice_cuantos_meses_abarca(cnbv: CNBV, sitio: SitioCNBV) -> None:
+    csv = recurso("series/sh_datos_40.csv").splitlines(keepends=True)
+    sin_dos_meses = [r for r in csv if b",202605," not in r and b",202606," not in r]
+    assert len(sin_dos_meses) < len(csv)
+    sitio.publicar(ZIP_SERIES, comprimir({"sh_datos_40.csv": b"".join(sin_dos_meses)}))
+    r = cnbv.datos.serie(SERIES, ["40100013", "Activo"], "bbva", desde="2026-03", flujo_mensual=True)
+    assert "de 2026-07 a 2026-07, 3 meses; de 2026-08 a 2026-10, 1 mes" in r.notas[-1]
+    assert "no es un acumulado del año: Activo" in r.notas[-2]
+    assert [s.transformacion for s in r.series] == ["flujo_mensual", None]
+
+
+def test_sin_datos_dice_cual_fue_el_ultimo(cnbv: CNBV, sitio: SitioCNBV) -> None:
+    csv = recurso("series/sh_datos_40.csv").splitlines(keepends=True)
+    cierra = [r for r in csv if b'"040072"' not in r or not r.split(b",")[3] > b"202603"]
+    assert len(cierra) < len(csv)
+    sitio.publicar(ZIP_SERIES, comprimir({"sh_datos_40.csv": b"".join(cierra)}))
+    r = cnbv.datos.serie(SERIES, "Activo", ["bbva", "Banorte"], ultimos=2)
+    assert len(r.series) == 1
+    assert r.sin_datos == ["Activo (40100001) de Banorte (040072): su último dato es de 2026-03"]
+
+
+def test_comparar_dice_a_que_dimension_pertenece_cada_cifra(cnbv: CNBV, sitio: SitioCNBV) -> None:
+    sitio.publicar(
+        INSUMOS + "catalogos/ITF/cat_conceptos_R10.csv",
+        b"sector,tema,orden_tema,id,descripcion,indicador,orden\n65,10111,1,100000000000,ACTIVO,0,1\n",
+    )
+    sitio.publicar(
+        INSUMOS + "catalogos/ITF/catalogo_instituciones_ITF.csv",
+        b"sector,institucion,descripcion,orden\n65,065001,Una,1\n65,065002,Otra,2\n",
+    )
+    datos = (
+        b"concepto,institucion,periodo,subreporte,valor\n"
+        b"100000000000,065001,202312,10111,5\n100000000000,065002,202312,10112,9\n"
+    )
+    sitio.publicar(INSUMOS + "CSV/ITF/065_R10.zip", comprimir({"065_R10.csv": datos}))
+    r = cnbv.datos.comparar("itf.r10", "ACTIVO")
+    assert r.dimensiones == {}
+    assert [(p.institucion.nombre, p.dimensiones) for p in r.instituciones] == [
+        ("Otra", {"subreporte": "10112"}),
+        ("Una", {"subreporte": "10111"}),
+    ]
+    assert cnbv.datos.comparar("itf.r10", "ACTIVO", filtros={"subreporte": "10111"}).con_dato == 1
+
+
+def test_la_tabla_avisa_que_parte_no_llega_al_ultimo_periodo(cnbv: CNBV, sitio: SitioCNBV) -> None:
+    nuevos = recurso("tablas/Historico_Marginal.csv").splitlines(keepends=True)
+    atrasados = [r for r in nuevos if b"202610" not in r]
+    assert len(atrasados) < len(nuevos)
+    sitio.publicar(
+        INSUMOS + "CSV/Vivienda/Historico.zip",
+        comprimir(
+            {
+                "Historico_Marginal.csv": b"".join(atrasados),
+                "Historico_Portafolio_Total.csv": recurso("tablas/Historico_Portafolio_Total.csv"),
+            }
+        ),
+    )
+    r = cnbv.datos.tabla(VIVIENDA, agrupar=["informacion"], medidas=["saldo"])
+    assert [f["informacion"] for f in r.filas] == ["cartera_total"]
+    assert r.notas[-1].startswith("No incluye «creditos_nuevos» (informacion) después de 2026-09")
+    # Con un filtro, el último periodo es el de lo que se pidió, no el del conjunto.
+    r = cnbv.datos.tabla(VIVIENDA, medidas=["saldo"], filtros={"informacion": "creditos_nuevos"})
+    assert [f["periodo"] for f in r.filas] == ["2026-09"]
+    assert "el conjunto llega a 2026-10" in r.notas[-1]
+    # Lo que ni se pidió no se menciona.
+    assert "No incluye" not in " ".join(cnbv.datos.tabla(VIVIENDA, medidas=["saldo"]).notas)

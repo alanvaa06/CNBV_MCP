@@ -19,6 +19,8 @@ from cnbv.modelos import Modelo
 
 MAXIMO_DESCOMPRIMIDO = 200 * 1024 * 1024
 """Tope al abrir archivos comprimidos ajenos."""
+_MAXIMO_PAGINA = 15_000
+"""Caracteres de una página de PDF que se entregan juntos. Una página normal tiene unos tres mil."""
 
 # PDFium no admite uso concurrente desde varios hilos.
 _CANDADO_PDF = threading.Lock()
@@ -34,12 +36,12 @@ class FragmentoTexto(Modelo):
     """Parte de un documento largo."""
 
     texto: str
-    unidad: str = Field(description="En qué se divide el documento: página, hoja o parte")
-    desde: int = Field(description="Primera página u hoja incluida, contando desde 1")
+    unidad: str = Field(description="En qué se divide el documento: página o parte")
+    desde: int = Field(description="Primera página o parte incluida, contando desde 1")
     hasta: int
     total: int
-    siguiente: int | None = Field(None, description="Página u hoja con que continúa; null si ya terminó")
-    recortado: bool = Field(False, description="Si la última página incluida no cupo completa")
+    siguiente: int | None = Field(None, description="Página o parte con que continúa; null si ya terminó")
+    recortado: bool = Field(False, description="Si la página no cupo completa: pídela con un máximo mayor")
     sin_texto: list[int] = Field([], description="Páginas sin texto extraíble; suelen ser imágenes escaneadas")
 
 
@@ -47,15 +49,18 @@ def leer_partes(nombre: str, contenido: bytes) -> tuple[str, list[str]]:
     """Texto completo de un documento y en qué se divide."""
     extension = PurePosixPath(nombre.lower().strip()).suffix
     if contenido.startswith(b"%PDF"):
-        return "página", texto_de_pdf(contenido)
+        lugares, paginas = paginas_de_pdf(contenido)
+        if not any(", parte " in lugar for lugar in lugares):
+            return "página", paginas
+        return "parte", [f"[{lugar}]\n{p}" for lugar, p in zip(lugares, paginas, strict=True)]
     if extension in _XLSX:
-        return "hoja", _texto_de_excel(contenido)
+        return "parte", _partes_de_excel(contenido)
     if extension == ".docx":
-        return "parte", [_texto_de_word(contenido)]
+        return "parte", en_partes(_texto_de_word(contenido))
     if extension in (".html", ".htm", ".xhtml"):
         return "parte", _partes_de_html(contenido.decode("utf-8", "replace"))
     if extension in (".txt", ".csv"):
-        return "parte", _en_partes(contenido.decode("utf-8", "replace"))
+        return "parte", en_partes(_decodificar(contenido))
     raise FormatoInesperado(
         f"No se puede extraer texto de {nombre!r}.",
         sugerencia=f"Descarga el archivo original. Se leen: {', '.join(LEGIBLES)}.",
@@ -109,6 +114,20 @@ def texto_de_pdf(contenido: bytes) -> list[str]:
             pdf.close()
 
 
+def paginas_de_pdf(contenido: bytes) -> tuple[list[str], list[str]]:
+    """Texto por página, con el nombre de cada una. Las enormes (planos, tablas en letra mínima) van en varias."""
+    paginas = texto_de_pdf(contenido)
+    lugares, textos = [], []
+    for n, pagina in enumerate(paginas, 1):
+        trozos = en_partes(pagina, _MAXIMO_PAGINA) or [""]
+        for k, trozo in enumerate(trozos, 1):
+            lugares.append(
+                f"página {n} de {len(paginas)}" + (f", parte {k} de {len(trozos)}" if len(trozos) > 1 else "")
+            )
+            textos.append(trozo)
+    return lugares, textos
+
+
 def texto_de_html(contenido: str) -> str:
     """Texto visible, con saltos de línea entre bloques y « | » entre celdas."""
     try:
@@ -128,7 +147,7 @@ def texto_de_html(contenido: str) -> str:
 def _partes_de_html(contenido: str) -> list[str]:
     """Texto de un HTML y de los PDF que traiga incrustados, como los informes en iXBRL."""
     incrustados = _PDF_INCRUSTADO.findall(contenido)
-    partes = _en_partes(texto_de_html(_PDF_INCRUSTADO.sub("[documento PDF incluido más adelante]", contenido)))
+    partes = en_partes(texto_de_html(_PDF_INCRUSTADO.sub("[documento PDF incluido más adelante]", contenido)))
     for pdf in incrustados:
         try:
             partes += texto_de_pdf(b64decode(re.sub(r"\s", "", pdf)))
@@ -147,15 +166,27 @@ def limpiar(texto: str) -> str:
     return re.sub(r" ?\n ?(?:\n ?)+", "\n\n", re.sub(r" ?\n ?", "\n", texto)).strip()
 
 
-def _texto_de_excel(contenido: bytes) -> list[str]:
+def _decodificar(contenido: bytes) -> str:
+    """La CNBV publica texto en UTF-8 y en Windows-1252, sin decir en cuál."""
+    try:
+        return contenido.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return contenido.decode("cp1252", "replace")
+
+
+def _partes_de_excel(contenido: bytes) -> list[str]:
+    """Una parte por hoja; las hojas largas, en varias. Todas dicen de qué hoja son."""
     try:
         libro = CalamineWorkbook.from_filelike(io.BytesIO(contenido))
-        hojas = []
+        partes = []
         for nombre in libro.sheet_names:
-            filas = libro.get_sheet_by_name(nombre).to_python(skip_empty_area=True)
+            filas = libro.get_sheet_by_name(nombre, load_merged_cells=False).to_python(skip_empty_area=True)
             renglones = (" | ".join("" if c is None else str(c).strip() for c in f).rstrip(" |") for f in filas)
-            hojas.append(f"{nombre}\n" + "\n".join(r for r in renglones if r))
-        return hojas
+            tramos = en_partes("\n".join(r for r in renglones if r)) or [""]
+            for n, tramo in enumerate(tramos, 1):
+                titulo = f"Hoja {nombre}" + (f" ({n} de {len(tramos)})" if len(tramos) > 1 else "")
+                partes.append(f"{titulo}\n{tramo}".strip())
+        return partes
     except CalamineError as error:
         raise FormatoInesperado("El archivo de Excel está dañado o protegido.") from error
 
@@ -173,10 +204,11 @@ def _texto_de_word(contenido: bytes) -> str:
     return limpiar("\n".join(parrafos))
 
 
-def _en_partes(texto: str, largo: int = 4000) -> list[str]:
-    """Corta un texto corrido en partes de tamaño parecido, sin partir renglones."""
+def en_partes(texto: str, largo: int = 4000) -> list[str]:
+    """Corta un texto corrido en partes de tamaño parecido. Solo parte los renglones que no caben en una."""
     partes, actual = [], ""
-    for renglon in texto.split("\n"):
+    renglones = (r[i : i + largo] for r in texto.split("\n") for i in range(0, max(len(r), 1), largo))
+    for renglon in renglones:
         if actual and len(actual) + len(renglon) > largo:
             partes.append(actual.strip())
             actual = ""

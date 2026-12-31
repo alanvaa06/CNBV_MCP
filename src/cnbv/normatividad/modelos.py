@@ -8,6 +8,8 @@ from pydantic import Field
 
 from cnbv.modelos import Fuente, Modelo, Pagina
 
+_SIN_REFERENCIA = "Reformas marcadas en el texto que la norma no explica en su tabla de referencias"
+
 
 class Norma(Modelo):
     id: str = Field(description="norma-N, reforma-N o anexo-N")
@@ -73,6 +75,7 @@ class ResultadoBusqueda(Modelo):
     hallazgos: list[Hallazgo]
     pagina: Pagina
     normas_pendientes: int = Field(0, description="Normas nuevas o reformadas que faltan en el índice local")
+    notas: list[str] = []
     fuente: Fuente
 
 
@@ -81,7 +84,7 @@ class Cambio(Modelo):
 
     marca: int = Field(description="Número con que el texto señala los párrafos afectados")
     descripcion: str
-    fecha: date | None = None
+    fecha: date | None = Field(None, description="Publicación en el Diario Oficial de la Federación")
 
 
 class TextoNorma(Modelo):
@@ -96,6 +99,7 @@ class TextoNorma(Modelo):
     seccion_anterior: str | None = None
     seccion_siguiente: str | None = None
     cambios: list[Cambio] = Field(description="Reformas que tocaron esta sección")
+    marcas_sin_referencia: list[int] = Field([], description=_SIN_REFERENCIA)
     version: date | None = None
     fuente: Fuente
 
@@ -105,6 +109,7 @@ class HistorialNorma(Modelo):
     titulo: str
     seccion: str | None = None
     cambios: list[Cambio] = Field(description="Reformas marcadas en el texto, de la más reciente a la más antigua")
+    marcas_sin_referencia: list[int] = Field([], description=_SIN_REFERENCIA)
     reformas: list[Reforma] = Field(description="Resoluciones modificatorias publicadas por la CNBV")
     fuente: Fuente
 

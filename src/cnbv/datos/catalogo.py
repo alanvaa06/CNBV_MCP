@@ -45,7 +45,7 @@ class ConjuntoSeries:
     conceptos: tuple[Archivo, ...]
     instituciones: tuple[Archivo, ...]
     descarga_mb: float
-    periodicidad: Literal["mensual", "trimestral"] = "mensual"
+    periodicidad: Literal["mensual", "trimestral", "irregular"] = "mensual"
     tema: str | None = None
     """Tema de todos los conceptos, cuando el catálogo no trae columna de tema."""
     temas: Mapping[str, str] = field(default_factory=dict)
@@ -59,6 +59,9 @@ class ConjuntoSeries:
     dimensiones: Mapping[str, str] = field(default_factory=dict)
     """Dimensiones adicionales → descripción."""
     duplicados: Duplicados = "conflicto"
+    """Qué hacer con una clave repetida: sumar sus montos, porque es un desglose, o declararla contradictoria."""
+    incluyen_total: tuple[str, ...] = ()
+    """Conceptos cuyo desglose trae también el total, que no se debe volver a sumar."""
     notas: tuple[str, ...] = ()
 
 
@@ -187,9 +190,9 @@ _NOTA_ACUMULADO = (
 )
 _NOTA_ANALISIS = "Los índices vienen en por ciento (2.26 = 2.26 %)."
 _NOTA_SERIES = "Los índices vienen en proporción (0.0226 = 2.26 %)."
-_NOTA_CONFLICTO = (
-    "La fuente publica algunas claves con dos valores distintos. En esos casos el valor es null, la calidad es"
-    " «conflicto» y se incluyen los valores publicados."
+_NOTA_GRUPOS = (
+    "La CNBV publica cada trimestre hasta diciembre de 2021 y cada mes desde enero de 2022. Un `flujo_mensual`"
+    " anterior a 2022 abarca tres meses."
 )
 
 _NOMBRES = {s.clave: s.nombre for s in SECTORES}
@@ -210,6 +213,7 @@ def _analisis(
     saldos: Mapping[str, str] | None = None,
     alias: Mapping[str, str] | None = None,
     duplicados: Duplicados = "conflicto",
+    periodicidad: Literal["mensual", "irregular"] = "mensual",
     notas: tuple[str, ...] = (),
 ) -> ConjuntoSeries:
     return ConjuntoSeries(
@@ -229,7 +233,8 @@ def _analisis(
         tipo_saldo_omision="130" if saldos else None,
         alias_saldo=alias or {},
         duplicados=duplicados,
-        notas=(_NOTA_ANALISIS, _NOTA_ACUMULADO, *((_NOTA_CONFLICTO,) if duplicados == "conflicto" else ()), *notas),
+        periodicidad=periodicidad,
+        notas=(_NOTA_ANALISIS, _NOTA_ACUMULADO, *notas),
     )
 
 
@@ -361,6 +366,8 @@ _ANALISIS = (
         57,
         saldos={k: v for k, v in _SALDOS_GRUPO.items() if k != "134"},
         duplicados="sumar",
+        periodicidad="irregular",
+        notas=(_NOTA_GRUPOS,),
     ),
     ConjuntoSeries(
         id="grupos.subsidiarias",
@@ -378,7 +385,8 @@ _ANALISIS = (
         tipos_saldo={"134": _SALDOS_GRUPO["134"]},
         tipo_saldo_omision="134",
         dimensiones={"subsidiaria": "Clave CASFIM de la entidad que forma parte del grupo"},
-        notas=(_NOTA_ANALISIS, _NOTA_ACUMULADO),
+        periodicidad="irregular",
+        notas=(_NOTA_ANALISIS, _NOTA_ACUMULADO, _NOTA_GRUPOS),
     ),
     ConjuntoSeries(
         id="banca_multiple.capitalizacion",
@@ -391,6 +399,7 @@ _ANALISIS = (
         instituciones=(Archivo("CSV/CDATOS/40_C/sh_datos_csv_40_C.zip", "catalogo_instituciones_040C.csv"),),
         descarga_mb=7,
         duplicados="sumar",
+        incluyen_total=("4030212", "4030213", "4030214", "4030215"),
         notas=(_NOTA_ANALISIS,),
     ),
 )
@@ -428,7 +437,8 @@ def _series(
         unidad_indicador="proporción",
         tipos_saldo=saldos,
         tipo_saldo_omision="130",
-        notas=(_NOTA_SERIES, _NOTA_ACUMULADO),
+        periodicidad="irregular" if grupos else "mensual",
+        notas=(_NOTA_SERIES, _NOTA_ACUMULADO, *((_NOTA_GRUPOS,) if grupos else ())),
     )
 
 
@@ -579,7 +589,10 @@ def _r13(clave: str) -> tuple[ConjuntoSeries, ...]:
             omision="560",
             trimestral=True,
             catalogos=("Catalogo_R13A_1311_068",) if clave == "68" else (),
-            notas=("El tipo de saldo es la columna del estado: qué componente del capital se movió.",),
+            notas=(
+                "El tipo de saldo es la columna del estado: qué componente del capital se movió.",
+                "Los movimientos vienen acumulados desde enero: los del cuarto trimestre son los de todo el año.",
+            ),
         ),
         _reporte(
             clave,
@@ -658,6 +671,9 @@ _REGULATORIOS = (
             saldos=_SALDOS_ADJUDICADOS,
             omision="390",
             dimensiones={"tipo_valor": "Clave de tipo de valor del reporte; la CNBV no publica su descripción"},
+            notas=(
+                "El tipo de saldo dice si la cifra es el saldo al inicio o al final del mes, o lo que se movió en él.",
+            ),
         )
         for c, mb in (("40", 8), ("37", 1))
     ),
@@ -671,6 +687,12 @@ _REGULATORIOS = (
         conceptos=(Archivo("catalogos/ITF/cat_conceptos_R10.csv"),),
         instituciones=(Archivo("catalogos/ITF/catalogo_instituciones_ITF.csv"),),
         descarga_mb=3,
+        temas={
+            "10111": "Situación financiera (IFC)",
+            "10112": "Situación financiera (IFPE)",
+            "10121": "Resultados (IFC)",
+            "10122": "Resultados (IFPE)",
+        },
         dimensiones={
             "subreporte": "10111 situación financiera IFC, 10112 situación financiera IFPE, 10121 resultados IFC y"
             " 10122 resultados IFPE"

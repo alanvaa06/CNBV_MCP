@@ -78,6 +78,10 @@ _SIGLAS = {
 
 _CANDIDATOS = 300
 """Pasajes que se reordenan por búsqueda; más allá, las coincidencias ya son ruido."""
+_NOTA_CANDIDATOS = (
+    f"Hay más coincidencias que los {_CANDIDATOS} pasajes que se comparan; el total solo cuenta secciones de esos."
+    " Con más palabras, o dentro de un documento, la búsqueda es completa."
+)
 
 
 class Normatividad:
@@ -264,7 +268,7 @@ class Normatividad:
     def archivo(self, documento: str) -> Path:
         """Descarga el PDF original."""
         entrada, _ = self._entrada(documento)
-        destino = self._directorio / "archivos" / "normatividad" / f"{entrada['id']}-{entrada['huella'][:8]}.pdf"
+        destino = self._directorio / "archivos" / "normatividad" / f"{entrada['id']}-{entrada['huella']}.pdf"
         if not destino.exists():
             escribir_atomico(destino, self._descargar(entrada))
         return destino
@@ -295,13 +299,15 @@ class Normatividad:
             normas = list(self._catalogo("norma")[0].values())
             documentos = [n["id"] for n in (_del_sector(normas, sector) if sector else normas)]
         clases = ["articulo", "pagina", "preambulo", *(["transitorio"] if incluir_transitorios else [])]
-        ordenados = ordenar(self._indice.buscar(expresion(terminos), documentos, clases, _CANDIDATOS), terminos)
+        candidatos = self._indice.buscar(expresion(terminos), documentos, clases, _CANDIDATOS)
+        ordenados = ordenar(candidatos, terminos)
         hallazgos = [self._hallazgo(o, terminos) for o in ordenados[desplazamiento : desplazamiento + limite]]
         return ResultadoBusqueda(
             consulta=consulta,
             hallazgos=hallazgos,
             pagina=Pagina.de(len(ordenados), desplazamiento, len(hallazgos)),
             normas_pendientes=pendientes,
+            notas=[_NOTA_CANDIDATOS] if len(candidatos) == _CANDIDATOS else [],
             fuente=_fuente(f"{SITIO}/Normatividad", self._catalogo("norma")[1]),
         )
 
@@ -317,11 +323,13 @@ class Normatividad:
         todas = self._indice.secciones(id_)
         elegidas = self._secciones(entrada, todas, seccion) if seccion else todas
         pasajes = self._indice.pasajes([s.id for s in elegidas])
-        if not 1 <= desde <= max(len(pasajes), 1):
+        if not pasajes:
+            raise _sin_texto(entrada)
+        if not 1 <= desde <= len(pasajes):
             raise ParametroInvalido(f"`desde` debe estar entre 1 y {len(pasajes)}; se pidió {desde}.")
         hasta, largo = desde - 1, 0
-        while hasta < len(pasajes) and (hasta < desde or largo + len(pasajes[hasta][1]) <= maximo_caracteres):
-            largo += len(pasajes[hasta][1])
+        while hasta < len(pasajes) and (hasta < desde or largo + len(pasajes[hasta].texto) <= maximo_caracteres):
+            largo += len(pasajes[hasta].texto)
             hasta += 1
         tramo = pasajes[desde - 1 : hasta]
         primera, ultima = elegidas[0], elegidas[-1]
@@ -332,14 +340,15 @@ class Normatividad:
             titulo=entrada["titulo"],
             seccion=primera.etiqueta if seccion else "Documento completo",
             ruta=primera.ruta if seccion else "",
-            pagina_inicial=tramo[0][0],
-            pagina_final=tramo[-1][0],
-            texto="\n".join(t for _, t in tramo),
+            pagina_inicial=tramo[0].cortes[0][1],
+            pagina_final=tramo[-1].cortes[-1][1],
+            texto="\n".join(p.texto for p in tramo),
             siguiente=hasta + 1 if hasta < len(pasajes) else None,
             seccion_anterior=todas[primera.orden - 1].numero if seccion and primera.orden else None,
             seccion_siguiente=todas[ultima.orden + 1].numero if seccion and ultima.orden + 1 < len(todas) else None,
             cambios=[Cambio(marca=m, descripcion=referencias[m][0], fecha=referencias[m][1])
                      for m in marcas if m in referencias],
+            marcas_sin_referencia=[m for m in marcas if m not in referencias],
             version=indexado.version,
             fuente=_fuente(entrada["url"], indexado.consultado, indexado.actualizado),
         )  # fmt: skip
@@ -348,11 +357,12 @@ class Normatividad:
         """Reformas de una norma, o solo las que tocaron un artículo."""
         entrada, indexado = self._asegurar(documento)
         referencias = self._indice.referencias(entrada["id"])
-        etiqueta = None
+        elegidas = self._indice.secciones(entrada["id"])
         if seccion:
-            elegidas = self._secciones(entrada, self._indice.secciones(entrada["id"]), seccion)
-            etiqueta = elegidas[0].etiqueta
-            tocadas = {m for s in elegidas for m in s.marcas}
+            elegidas = self._secciones(entrada, elegidas, seccion)
+        tocadas = {m for s in elegidas for m in s.marcas}
+        sin_referencia = sorted(tocadas - referencias.keys())
+        if seccion:
             referencias = {m: r for m, r in referencias.items() if m in tocadas}
         fechas = {f.isoformat() for _, f in referencias.values() if f}
         reformas = self._ligados("reforma", entrada["ids_reformas"])
@@ -361,10 +371,11 @@ class Normatividad:
         return HistorialNorma(
             documento=entrada["id"],
             titulo=entrada["titulo"],
-            seccion=etiqueta,
+            seccion=elegidas[0].etiqueta if seccion else None,
             cambios=[
                 Cambio(marca=m, descripcion=d, fecha=f) for m, (d, f) in sorted(referencias.items(), reverse=True)
             ],
+            marcas_sin_referencia=sin_referencia,
             reformas=reformas,
             fuente=_fuente(entrada["url"], indexado.consultado, indexado.actualizado),
         )
@@ -372,6 +383,8 @@ class Normatividad:
     def _secciones(
         self, entrada: dict[str, Any], todas: Sequence[SeccionIndexada], pedida: str
     ) -> list[SeccionIndexada]:
+        if not todas:
+            raise _sin_texto(entrada)
         clave = clave_articulo(pedida)
         # Dos secciones con el mismo número (los numerales de un apartado y de otro) se leen juntas.
         if exactas := [s for s in todas if clave_articulo(s.numero) == clave]:
@@ -409,26 +422,34 @@ class Normatividad:
         return len(pendientes)
 
     def _hallazgo(self, ordenado: Ordenado, terminos: list[Termino]) -> Hallazgo:
-        pasaje = ordenado.candidato
-        s = pasaje.seccion
+        s, pasaje = ordenado.candidato.seccion, ordenado.candidato.pasaje
         indexado = self._indice.documentos()[s.documento]
         referencias = self._indice.referencias(s.documento)
         coleccion = s.documento.split("-")[0]
         entrada = self._catalogo(coleccion)[0][s.documento]
         fechas = [f for m in s.marcas if m in referencias and (f := referencias[m][1])]
+        texto, acierto = extracto(pasaje.texto, terminos)
+        pagina = pasaje.pagina(acierto)
         return Hallazgo(
             documento=s.documento,
             titulo=indexado.titulo,
             seccion=s.etiqueta,
             clave=s.numero,
             ruta=s.ruta,
-            pagina=pasaje.pagina,
-            extracto=extracto(pasaje.texto, terminos),
+            pagina=pagina,
+            extracto=texto,
             palabras_ausentes=list(ordenado.ausentes),
             ultima_reforma=max(fechas, default=None),
             version=indexado.version,
-            url=f"{entrada['url']}#page={pasaje.pagina}",
+            url=f"{entrada['url']}#page={pagina}",
         )
+
+
+def _sin_texto(entrada: dict[str, Any]) -> NoEncontrado:
+    return NoEncontrado(
+        f"{entrada['titulo']} no trae texto que se pueda leer: el PDF es una imagen.",
+        sugerencia=f"Ábrelo en {entrada['url']}.",
+    )
 
 
 def _del_sector(normas: list[dict[str, Any]], sector: str) -> list[dict[str, Any]]:
