@@ -122,7 +122,7 @@ def _comercial(carpeta: str) -> tuple[Dimension, ...]:
         _etiqueta(
             "tamano_empresa",
             "clave_tamano_empresa",
-            "Tamaño de la empresa",
+            "Tamaño de la empresa. Vacío si el acreditado no es empresa: gobiernos y entidades financieras",
             f"{carpeta}/cat_tam_empresa.csv",
             "clave_tamano_empresa",
             "tamano_empresa",
@@ -201,7 +201,11 @@ COMERCIAL = (
             _sector("sector"),
             _clave("clave_institucion"),
             _institucion("institucion"),
-            _texto("tamano_empresa", "tamano_empresa", "Micro, Pequeña, Mediana, Grande o Fideicomiso"),
+            _texto(
+                "tamano_empresa",
+                "tamano_empresa",
+                "Micro, Pequeña, Mediana, Grande o Fideicomiso. Solo se publica para empresas",
+            ),
         ),
         medidas=_COMERCIAL_RESUMEN,
         razones=(_IMOR, _TASA),
@@ -233,7 +237,13 @@ COMERCIAL = (
         razones=(_IMOR, _TASA),
         filtro="""length("clave_institucion") > 3 AND "tipo_cartera" NOT ILIKE '%total%' AND "EdoMun" <> '-1'""",
         descarga_mb=187,
-        notas=(_NOTA_DETALLE, _NOTA_NO_ADITIVO, _NOTA_MORA),
+        notas=(
+            _NOTA_DETALLE,
+            _NOTA_NO_ADITIVO,
+            _NOTA_MORA,
+            "Suma menos que los demás archivos de cartera comercial (4.6 % menos en octubre de 2026) y la CNBV no"
+            " explica la diferencia. Para totales usa comercial.tipo_cartera.",
+        ),
     ),
     ConjuntoTabla(
         id="comercial.detalle",

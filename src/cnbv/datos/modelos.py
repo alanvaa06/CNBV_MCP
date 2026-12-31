@@ -3,11 +3,25 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
 
 from cnbv.modelos import Fuente, Modelo, Pagina
+
+if TYPE_CHECKING:
+    from pandas import DataFrame
+
+
+def _marco(filas: list[dict[str, Any]], columnas: list[str], fuente: Fuente, notas: list[str]) -> DataFrame:
+    """DataFrame con su procedencia en `attrs`. Pandas es opcional: solo se importa aquí."""
+    from pandas import DataFrame, PeriodIndex
+
+    marco = DataFrame(filas, columns=columnas)
+    if "periodo" in columnas:
+        marco["periodo"] = PeriodIndex(marco["periodo"], freq="M")
+    marco.attrs = {"fuente": fuente.model_dump(mode="json"), "notas": notas}
+    return marco
 
 
 class ConjuntoResumen(Modelo):
@@ -114,6 +128,26 @@ class ResultadoSeries(Modelo):
     notas: list[str] = []
     fuente: Fuente
 
+    def a_pandas(self) -> DataFrame:
+        """Un renglón por periodo y serie. Los periodos sin dato aparecen con valor nulo, no se omiten."""
+        dimensiones = list(dict.fromkeys(d for s in self.series for d in s.dimensiones))
+        filas = [
+            {
+                "periodo": periodo,
+                "institucion": s.institucion.nombre,
+                "clave_institucion": s.institucion.id,
+                "concepto": s.concepto.descripcion,
+                "clave_concepto": s.concepto.id,
+                **s.dimensiones,
+                "valor": valor,
+                "unidad": s.concepto.unidad,
+            }
+            for s in self.series
+            for periodo, valor in sorted([(p.periodo, p.valor) for p in s.puntos] + [(p, None) for p in s.faltantes])
+        ]
+        columnas = ["periodo", "institucion", "clave_institucion", "concepto", "clave_concepto", *dimensiones]
+        return _marco(filas, [*columnas, "valor", "unidad"], self.fuente, self.notas)
+
 
 class PosicionInstitucion(Modelo):
     lugar: int
@@ -143,6 +177,10 @@ class ResultadoTabla(Modelo):
     pagina: Pagina
     notas: list[str] = []
     fuente: Fuente
+
+    def a_pandas(self) -> DataFrame:
+        """Los renglones de esta página."""
+        return _marco(self.filas, [c.nombre for c in self.columnas], self.fuente, self.notas)
 
 
 class EstadoSincronizacion(Modelo):

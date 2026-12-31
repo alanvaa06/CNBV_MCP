@@ -423,7 +423,9 @@ def mcp(
     puerto: Annotated[int, typer.Option()] = 8001,
     superficies: Annotated[
         str | None,
-        typer.Option(help="Grupos de herramientas, separados por comas: datos,emisoras,normatividad,registro"),
+        typer.Option(
+            help="Grupos de herramientas, separados por comas: datos,emisoras,normatividad,registro,publicaciones"
+        ),
     ] = None,
 ) -> None:
     """Inicia el servidor MCP."""

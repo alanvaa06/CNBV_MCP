@@ -219,6 +219,15 @@ def test_tabla_agrupa_filtra_y_no_suma_periodos(cnbv: CNBV) -> None:
     assert cnbv.datos.valores(VIVIENDA, "clave_institucion", "0400") == ["040012", "040072"]
 
 
+def test_a_pandas_conserva_faltantes_y_procedencia(cnbv: CNBV, capitalizacion: str) -> None:
+    marco = cnbv.datos.serie(capitalizacion, ["4030182"], ["BBVA", "Banorte"]).a_pandas()
+    assert marco["periodo"].astype(str).tolist() == ["2026-09", "2026-10"] * 2
+    assert marco["valor"].fillna(-1).tolist() == [10, 20, -1, 5]  # Banorte no reportó en septiembre.
+    assert marco.attrs["fuente"]["url"].startswith("https://portafolioinfdoctos")
+    tabla = cnbv.datos.tabla("vivienda.historico", agrupar=["institucion"], medidas=["saldo"]).a_pandas()
+    assert {"periodo", "institucion", "saldo"} <= set(tabla.columns)
+
+
 def test_los_errores_dicen_que_intentar(cnbv: CNBV) -> None:
     with pytest.raises(NoEncontrado) as error:
         cnbv.datos.conjunto("banca_multiple.serie")

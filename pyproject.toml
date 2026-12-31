@@ -40,7 +40,7 @@ pandas = ["pandas>=2.2", "pyarrow>=16"]
 todo = ["cnbv-mcp[api,mcp,pandas]"]
 
 [dependency-groups]
-dev = ["cnbv-mcp[todo]", "mypy>=1.15", "pytest>=8.3", "respx>=0.22", "ruff>=0.9", "types-lxml"]
+dev = ["cnbv-mcp[todo]", "mypy>=1.15", "pytest>=8.3", "ruff>=0.9", "types-lxml"]
 
 [project.scripts]
 cnbv = "cnbv.cli:app"

@@ -1,6 +1,6 @@
 # 001 · Plataforma de datos de la CNBV
 
-**Estado:** aprobado para implementar · **Entregables:** paquete Python `cnbv`, API REST, servidor MCP
+**Estado:** implementado · **Entregables:** paquete Python `cnbv`, API REST, servidor MCP
 
 ## Problema
 
@@ -22,7 +22,7 @@ archivo y en proporción en otro). Un analista tarda días; un modelo de lenguaj
 |---|---|---|
 | **Datos** | Situación financiera, resultados, capital, morosidad, reservas, operación y crédito a detalle de 13 sectores | Archivos masivos `minfo` |
 | **Publicaciones** | Catálogo de boletines y series en Excel/PDF desde 1997, con lectura de hojas | Portafolio de Información |
-| **Emisoras** | Emisoras, envíos al público, adjuntos, estados financieros XBRL, valores inscritos y prospectos | STIV |
+| **Emisoras** | Emisoras, envíos al público, adjuntos, estados financieros XBRL y valores inscritos | STIV |
 | **Normatividad** | Leyes, disposiciones, circulares, anexos y resoluciones; búsqueda y lectura por artículo | www.cnbv.gob.mx |
 | **Registro** | Padrón de entidades supervisadas, sanciones y glosario | PES, Sanciones, Portafolio |
 
@@ -38,7 +38,7 @@ de datos; datos de personas (teléfonos, directivos) que aparecen en fichas de e
 - **R3 Semántica visible.** Cada concepto declara unidad y naturaleza (saldo, flujo acumulado del ejercicio,
   indicador). Lo que la fuente no declara y se dedujo se documenta como tal.
 - **R4 Contradicciones visibles.** Si la fuente publica dos valores para la misma clave y no son un desglose, no se
-  elige uno: se devuelve `null`, la marca `conflicto` y los valores publicados.
+  elige uno: se devuelve `null` y los valores publicados.
 - **R5 Respuestas acotadas.** Toda operación tiene un máximo documentado y dice cómo seguir.
 - **R6 Errores accionables.** Código estable, mensaje y sugerencia, iguales en las tres interfaces.
 - **R7 Seguridad.** TLS siempre verificado; solo dominios `*.cnbv.gob.mx`; sin SQL ni rutas del usuario; límites de
