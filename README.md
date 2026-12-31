@@ -2,12 +2,20 @@
   <img src="assets/banner.svg" alt="CNBV MCP: datos financieros y regulación de México, como herramientas para modelos de IA" width="100%">
 </p>
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-1FA878" alt="Licencia MIT"></a>
-  <img src="https://img.shields.io/badge/estado-en%20dise%C3%B1o-D9962B" alt="Estado: en diseño">
-  <img src="https://img.shields.io/badge/Python-tipado-12343A?logo=python&logoColor=white" alt="Python tipado">
-  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/Model%20Context%20Protocol-servidor-12343A" alt="Servidor Model Context Protocol"></a>
-</p>
+<div align="center">
+
+**Datos financieros y regulación pública de la CNBV, servidos como herramientas para asistentes de IA**
+
+<a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-1FA878" alt="Licencia MIT"></a>
+<img src="https://img.shields.io/badge/estado-en%20dise%C3%B1o-D9962B" alt="Estado: en diseño">
+<img src="https://img.shields.io/badge/Python-tipado-12343A?logo=python&logoColor=white" alt="Python tipado">
+<a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/Model%20Context%20Protocol-servidor-12343A" alt="Servidor Model Context Protocol"></a>
+
+[Por qué](#por-qué) · [Qué va a ofrecer](#qué-va-a-ofrecer) · [Cómo va a funcionar](#cómo-va-a-funcionar) · [Principios](#principios) · [Hoja de ruta](#hoja-de-ruta) · [Contribuir](#contribuir)
+
+</div>
+
+---
 
 Servidor [MCP](https://modelcontextprotocol.io/) de código abierto para consultar, desde un asistente de IA, la información pública de la [CNBV](https://www.gob.mx/cnbv) (Comisión Nacional Bancaria y de Valores): datos financieros y regulación.
 
@@ -36,13 +44,13 @@ flowchart LR
         datos["Datos financieros"]
         reg["Regulación"]
     end
-    datos --> catalogo["Catálogo validado"]
-    reg --> indice["Índice de documentos"]
+    datos -->|"validar"| catalogo["Catálogo validado"]
+    reg -->|"indexar"| indice["Índice de documentos"]
     catalogo --> tools["Herramientas dinámicas"]
     indice --> busqueda["Búsqueda y consulta"]
     tools --> servidor(["Servidor MCP"])
     busqueda --> servidor
-    servidor --> cliente["Asistente de IA"]
+    servidor -->|"cifra + fuente + fecha de corte"| cliente["Asistente de IA"]
 ```
 
 Forma prevista de una respuesta de datos:
@@ -60,10 +68,12 @@ Forma prevista de una respuesta de datos:
 
 ## Principios
 
-- **Ninguna cifra sin origen.** Cada dato lleva su fuente y su fecha de corte.
-- **Lo que falta, falta.** Un valor ausente se reporta como ausente; nunca se rellena en silencio.
-- **Pocas herramientas, bien nombradas.** El modelo debe poder elegir la correcta sin adivinar.
-- **Errores útiles.** Cada error le dice al modelo qué intentar después.
+| Principio | En la práctica |
+|---|---|
+| **Ninguna cifra sin origen** | Cada dato lleva su fuente y su fecha de corte. |
+| **Lo que falta, falta** | Un valor ausente se reporta como ausente; nunca se rellena en silencio. |
+| **Pocas herramientas, bien nombradas** | El modelo debe poder elegir la correcta sin adivinar. |
+| **Errores útiles** | Cada error le dice al modelo qué intentar después. |
 
 ## Hoja de ruta
 
@@ -90,3 +100,11 @@ Proyecto independiente, sin afiliación con la CNBV ni respaldo de ella. No es a
 ## Licencia
 
 Código bajo licencia [MIT](LICENSE). La licencia cubre este repositorio, no la información que publica la CNBV.
+
+---
+
+<div align="center">
+
+Creado por **Alan Vazquez, CFA** ([@alanvaa06](https://github.com/alanvaa06))
+
+</div>
