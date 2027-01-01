@@ -2,17 +2,29 @@
   <img src="assets/banner.svg" alt="CNBV MCP: datos financieros y regulación de México, como herramientas para modelos de IA" width="100%">
 </p>
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-1FA878" alt="Licencia MIT"></a>
-  <img src="https://img.shields.io/badge/Python-3.11%20a%203.13-12343A?logo=python&logoColor=white" alt="Python 3.11 a 3.13">
-  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/Model%20Context%20Protocol-servidor-12343A" alt="Servidor Model Context Protocol"></a>
-</p>
+<div align="center">
+
+**Datos financieros y regulación pública de la CNBV, servidos como herramientas para asistentes de IA**
+
+<a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-1FA878" alt="Licencia MIT"></a>
+<img src="https://img.shields.io/badge/Python-3.11%20a%203.13-12343A?logo=python&logoColor=white" alt="Python 3.11 a 3.13">
+<a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/Model%20Context%20Protocol-servidor-12343A" alt="Servidor Model Context Protocol"></a>
+
+[Por qué](#por-qué) · [Qué incluye](#qué-incluye) · [Instalar](#instalar) · [Usar](#usar) · [Cómo funciona](#cómo-funciona) · [Límites](#límites-que-conviene-conocer) · [Contribuir](#contribuir)
+
+</div>
+
+---
 
 La información pública de la [CNBV](https://www.gob.mx/cnbv) (Comisión Nacional Bancaria y de Valores) en un paquete de
 Python, una API REST y un servidor [MCP](https://modelcontextprotocol.io/) para asistentes de IA. Los tres usan la misma
 lógica y dan la misma respuesta.
 
 *Public data from Mexico's banking and securities regulator as a Python package, a REST API and an MCP server.*
+
+## Por qué
+
+La CNBV publica de manera periódica información financiera y operativa de las entidades que supervisa, en su [Portafolio de Información](https://portafolioinfo.cnbv.gob.mx/). Está pensada para que una persona navegue el portal y descargue archivos. Un modelo de IA necesita otra cosa: herramientas con entradas claras, respuestas acotadas y una fuente que se pueda revisar.
 
 ## Qué incluye
 
@@ -96,6 +108,35 @@ Por HTTP: `cnbv mcp --transporte http`, en `http://127.0.0.1:8001/mcp`. Son 23 h
 La API y el servidor MCP no piden contraseña. Por eso solo escuchan en el propio equipo; para publicarlos, ponles
 delante un proxy con autenticación.
 
+## Cómo funciona
+
+```mermaid
+flowchart LR
+    subgraph cnbv["Fuentes públicas de la CNBV"]
+        datos["Archivos masivos"]
+        stiv["Emisoras y fondos"]
+        reg["Normatividad"]
+    end
+    datos -->|"validar y unificar"| parquet["Parquet y catálogo"]
+    stiv -->|"leer XBRL y PDF"| cache["Caché local"]
+    reg -->|"separar por artículo"| indice["Índice de texto"]
+    parquet --> paquete(["Paquete cnbv"])
+    cache --> paquete
+    indice --> paquete
+    paquete --> api["API REST"]
+    paquete --> mcp["Servidor MCP"]
+    paquete --> cli["Línea de comandos"]
+```
+
+## Principios
+
+| Principio | En la práctica |
+|---|---|
+| **Ninguna cifra sin origen** | Cada dato lleva su fuente y su fecha de corte. |
+| **Lo que falta, falta** | Un valor ausente se reporta como ausente; nunca se rellena en silencio. |
+| **Pocas herramientas, bien nombradas** | El modelo debe poder elegir la correcta sin adivinar. |
+| **Errores útiles** | Cada error le dice al modelo qué intentar después. |
+
 ## Descargas y disco
 
 Los datos se guardan en `~/.cnbv` y se consultan ahí. Lo que pesa hasta 25 MB se descarga al consultarlo; lo demás se
@@ -144,12 +185,29 @@ servidores de la CNBV.
 - [Fuentes de la CNBV, unidades y rarezas](docs/references/fuentes-cnbv.md)
 - [Requerimientos](docs/prd/001-plataforma-datos-cnbv.md)
 
-¿Encontraste una cifra que no cuadra? Abre un [issue](https://github.com/alanvaa06/CNBV_MCP/issues) con el conjunto, el
-concepto y el periodo.
+## Contribuir
+
+Abre un [issue](https://github.com/alanvaa06/CNBV_MCP/issues) si:
+
+- encontraste una cifra que no cuadra: incluye el conjunto, el concepto y el periodo;
+- usas datos de la CNBV y quieres proponer una consulta que falte;
+- conoces detalles de sus archivos (formatos, unidades, cambios de metodología);
+- quieres participar en el código.
+
+Las instrucciones para trabajar con Claude Code están en [`CLAUDE.md`](CLAUDE.md).
 
 ## Aviso
 
-Proyecto independiente, sin afiliación con la CNBV ni respaldo de ella. No es asesoría financiera, legal ni de
-inversión. Antes de tomar una decisión, verifica las cifras y los textos en la fuente oficial.
+Proyecto independiente, sin afiliación con la CNBV ni respaldo de ella. No es asesoría financiera, legal ni de inversión. Antes de tomar una decisión, verifica las cifras y los textos en la fuente oficial.
+
+## Licencia
 
 Código bajo licencia [MIT](LICENSE). La licencia cubre este repositorio, no la información que publica la CNBV.
+
+---
+
+<div align="center">
+
+Creado por **Alan Vazquez, CFA** ([@alanvaa06](https://github.com/alanvaa06))
+
+</div>
