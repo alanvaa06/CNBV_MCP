@@ -1,3 +1,6 @@
 * text=auto
 *.sh text eol=lf
 *.ps1 text eol=crlf
+
+# Recortes byte a byte de la CNBV: sus saltos de línea y codificación son parte de lo que se prueba.
+tests/recursos/** -text

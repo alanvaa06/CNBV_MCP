@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink">
+<link:presentationLink xlink:type="extended" xlink:role="http://prueba/rol/210000">
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Activos" xlink:label="Activos"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Intangibles" xlink:label="Intangibles"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Nota" xlink:label="Nota"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Situacion" xlink:label="Situacion"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Vacio" xlink:label="Vacio"/>
+<link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Situacion" xlink:to="Activos" order="1"/>
+<link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Situacion" xlink:to="Vacio" order="2"/>
+<link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Vacio" xlink:to="Intangibles" order="3"/>
+<link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Situacion" xlink:to="Nota" order="4"/>
+</link:presentationLink>
+<link:presentationLink xlink:type="extended" xlink:role="http://prueba/rol/610000">
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Cambios" xlink:label="Cambios"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Capital" xlink:label="Capital"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Eje" xlink:label="Eje"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Utilidad" xlink:label="Utilidad"/>
+<link:loc xlink:type="locator" xlink:href="entrada.xsd#p_Utilidades" xlink:label="Utilidades"/>
+<link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Cambios" xlink:to="Eje" order="1"/>
+<link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Eje" xlink:to="Utilidades" order="2"/>
+<link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Cambios" xlink:to="Capital" order="3" preferredLabel="http://www.xbrl.org/2003/role/periodStartLabel"/>
+<link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Cambios" xlink:to="Utilidad" order="4"/>
+<link:presentationArc xlink:type="arc" xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child" xlink:from="Cambios" xlink:to="Capital" order="5" preferredLabel="http://www.xbrl.org/2003/role/periodEndLabel"/>
+</link:presentationLink>
+</link:linkbase>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:link="http://www.xbrl.org/2003/linkbase"
+  xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:otro="http://taxonomiasxbrl.cnbv.gob.mx/prueba">
+  <link:schemaRef xlink:type="simple" xlink:href="http://taxonomiasxbrl.cnbv.gob.mx/prueba/entrada.xsd"/>
+  <xbrli:context id="cierre"><xbrli:entity><xbrli:identifier scheme="http://www.cnbv.gob.mx">PRUEBA</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2026-06-30</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:context id="previo"><xbrli:entity><xbrli:identifier scheme="http://www.cnbv.gob.mx">PRUEBA</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2025-12-31</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:context id="semestre"><xbrli:entity><xbrli:identifier scheme="http://www.cnbv.gob.mx">PRUEBA</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2026-01-01</xbrli:startDate><xbrli:endDate>2026-06-30</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:context id="semestre_ua"><xbrli:entity><xbrli:identifier scheme="http://www.cnbv.gob.mx">PRUEBA</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2026-01-01</xbrli:startDate><xbrli:endDate>2026-06-30</xbrli:endDate></xbrli:period>
+    <xbrli:scenario><xbrldi:explicitMember dimension="otro:Eje">otro:Utilidades</xbrldi:explicitMember></xbrli:scenario></xbrli:context>
+  <xbrli:unit id="MXN"><xbrli:measure>iso4217:MXN</xbrli:measure></xbrli:unit>
+  <otro:Activos contextRef="cierre" unitRef="MXN" decimals="-3">123456789012345678</otro:Activos>
+  <otro:Activos contextRef="previo" unitRef="MXN" decimals="-3">1000.50</otro:Activos>
+  <otro:Intangibles contextRef="cierre" unitRef="MXN" xsi:nil="true"/>
+  <otro:Nota contextRef="cierre">&lt;p&gt;Primera &lt;b&gt;nota&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Segunda&lt;/p&gt;</otro:Nota>
+  <otro:Capital contextRef="previo" unitRef="MXN" decimals="0">100</otro:Capital>
+  <otro:Utilidad contextRef="semestre" unitRef="MXN" decimals="0">20</otro:Utilidad>
+  <otro:Utilidad contextRef="semestre_ua" unitRef="MXN" decimals="0">15</otro:Utilidad>
+  <otro:Capital contextRef="cierre" unitRef="MXN" decimals="0">120</otro:Capital>
+</xbrli:xbrl>

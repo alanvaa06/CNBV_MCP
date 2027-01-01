@@ -1,0 +1,34 @@
+{
+ "value": [
+  {
+   "ListItemAllFields": {
+    "FileSystemObjectType": 0,
+    "Id": 1202,
+    "Title": "Anexo 1-A CUB",
+    "Fecha_x0020_Publicaci_x00f3_n": "2023-01-13T00:00:00",
+    "Orden": null,
+    "ID": 1202,
+    "Created": "2022-02-22T18:33:19",
+    "Modified": "2026-04-01T13:39:30"
+   },
+   "CheckInComment": "",
+   "CheckOutType": 2,
+   "CustomizedPageStatus": 0,
+   "ETag": "\"{6D2A4173-507C-47F9-9177-FC4B08AE8139},12\"",
+   "Exists": true,
+   "IrmEnabled": false,
+   "Length": "203250",
+   "Level": 1,
+   "LinkingUrl": "",
+   "MajorVersion": 7,
+   "MinorVersion": 0,
+   "Name": "Anexo 1-A CUB.pdf",
+   "ServerRelativeUrl": "/Anexos/Anexo 1-A CUB.pdf",
+   "TimeCreated": "2022-02-23T00:33:19Z",
+   "TimeLastModified": "2026-04-01T19:39:31Z",
+   "Title": "Anexo 1-A CUB",
+   "UIVersion": 3584,
+   "UIVersionLabel": "7.0"
+  }
+ ]
+}

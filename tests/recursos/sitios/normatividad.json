@@ -1,0 +1,130 @@
+{
+ "value": [
+  {
+   "ListItemAllFields": {
+    "FileSystemObjectType": 0,
+    "Id": 633,
+    "Title": "CIRCULAR 10-82",
+    "Descripci_x00f3_n": "CIRCULAR 10-82",
+    "Fecha_x0020_Publicaci_x00f3_n_x0020_DOF": "1985-12-13T00:00:00",
+    "Tipo_x0020_Normatividad": "Circular",
+    "Sectores": [
+     "Casas de Bolsa"
+    ],
+    "Sectores_x0020_2": null,
+    "Resoluciones_x0020_ModificatoriasId": [],
+    "AnexosId": [],
+    "Resoluciones_x0020_Modificatorias_x0020_2Id": [],
+    "ID": 633,
+    "Created": "2017-04-25T16:59:29",
+    "Modified": "2017-04-25T17:00:30"
+   },
+   "CheckInComment": "",
+   "CheckOutType": 2,
+   "CustomizedPageStatus": 0,
+   "ETag": "\"{9ECEFFF5-E742-45D8-8881-04A657C12D6D},3\"",
+   "Exists": true,
+   "IrmEnabled": false,
+   "Length": "58751",
+   "Level": 1,
+   "LinkingUrl": "",
+   "MajorVersion": 1,
+   "MinorVersion": 0,
+   "Name": "CIRCULAR 10-82.pdf",
+   "ServerRelativeUrl": "/Normatividad/CIRCULAR 10-82.pdf",
+   "TimeCreated": "2017-04-25T21:59:29Z",
+   "TimeLastModified": "2017-04-25T22:00:30Z",
+   "Title": "CIRCULAR 10-82",
+   "UIVersion": 512,
+   "UIVersionLabel": "1.0"
+  },
+  {
+   "ListItemAllFields": {
+    "FileSystemObjectType": 0,
+    "Id": 1024,
+    "Title": "Disposiciones de carácter general aplicables a las instituciones de crédito",
+    "Descripci_x00f3_n": "Disposiciones de carácter general aplicables a las instituciones de crédito (Circular Única de Bancos)",
+    "Fecha_x0020_Publicaci_x00f3_n_x0020_DOF": "2005-12-02T00:00:00",
+    "Tipo_x0020_Normatividad": "Disposiciones de carácter general",
+    "Sectores": [
+     "Sector Bancario",
+     "Banca de Desarrollo",
+     "Instituciones de Banca Múltiple"
+    ],
+    "Sectores_x0020_2": null,
+    "Resoluciones_x0020_ModificatoriasId": [
+     1036,
+     1039
+    ],
+    "AnexosId": [
+     1202
+    ],
+    "Resoluciones_x0020_Modificatorias_x0020_2Id": [],
+    "ID": 1024,
+    "Created": "2020-10-15T12:38:04",
+    "Modified": "2026-12-31T11:53:08"
+   },
+   "CheckInComment": "",
+   "CheckOutType": 2,
+   "CustomizedPageStatus": 0,
+   "ETag": "\"{5F7B4801-1F20-4DF6-A770-14BB0D36AABE},172\"",
+   "Exists": true,
+   "IrmEnabled": false,
+   "Length": "4477832",
+   "Level": 1,
+   "LinkingUrl": "",
+   "MajorVersion": 170,
+   "MinorVersion": 0,
+   "Name": "Disposiciones de carácter general aplicables a las instituciones de crédito.pdf",
+   "ServerRelativeUrl": "/Normatividad/Disposiciones de carácter general aplicables a las instituciones de crédito.pdf",
+   "TimeCreated": "2020-10-15T17:38:06Z",
+   "TimeLastModified": "2026-12-31T17:53:09Z",
+   "Title": "Disposiciones de carácter general aplicables a las instituciones de crédito",
+   "UIVersion": 87040,
+   "UIVersionLabel": "170.0"
+  },
+  {
+   "ListItemAllFields": {
+    "FileSystemObjectType": 0,
+    "Id": 972,
+    "Title": "Ley del Mercado de Valores ",
+    "Descripci_x00f3_n": "Ley del Mercado de Valores ",
+    "Fecha_x0020_Publicaci_x00f3_n_x0020_DOF": "2005-12-30T00:00:00",
+    "Tipo_x0020_Normatividad": "Ley",
+    "Sectores": [
+     "Sector Bancario",
+     "Sector Bursátil",
+     "Casas de Bolsa",
+     "Emisoras",
+     "Otros Intermediarios",
+     "Otros Participantes"
+    ],
+    "Sectores_x0020_2": null,
+    "Resoluciones_x0020_ModificatoriasId": [],
+    "AnexosId": [],
+    "Resoluciones_x0020_Modificatorias_x0020_2Id": [],
+    "ID": 972,
+    "Created": "2019-06-05T11:36:37",
+    "Modified": "2026-06-29T17:31:25"
+   },
+   "CheckInComment": "",
+   "CheckOutType": 2,
+   "CustomizedPageStatus": 0,
+   "ETag": "\"{B1FC6C46-A9B0-43BC-A0E2-CAA5460E8025},10\"",
+   "Exists": true,
+   "IrmEnabled": false,
+   "Length": "1958868",
+   "Level": 1,
+   "LinkingUrl": "",
+   "MajorVersion": 7,
+   "MinorVersion": 0,
+   "Name": "Ley del Mercado de Valores.pdf",
+   "ServerRelativeUrl": "/Normatividad/Ley del Mercado de Valores.pdf",
+   "TimeCreated": "2019-06-05T16:36:38Z",
+   "TimeLastModified": "2026-06-29T22:31:26Z",
+   "Title": "Ley del Mercado de Valores ",
+   "UIVersion": 3584,
+   "UIVersionLabel": "7.0"
+  }
+ ]
+}
