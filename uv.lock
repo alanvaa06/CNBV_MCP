@@ -252,7 +252,7 @@ wheels = [
 ]
 
 [[package]]
-name = "cnbv-mcp"
+name = "cnbv-data"
 source = { editable = "." }
 dependencies = [
     { name = "certifi" },
@@ -288,7 +288,7 @@ todo = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "cnbv-mcp", extra = ["todo"] },
+    { name = "cnbv-data", extra = ["todo"] },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -321,7 +321,7 @@ provides-extras = ["api", "mcp", "pandas", "todo"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "cnbv-mcp", extras = ["todo"] },
+    { name = "cnbv-data", extras = ["todo"] },
     { name = "mypy", specifier = ">=1.15" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "ruff", specifier = ">=0.9" },

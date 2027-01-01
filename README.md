@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="CNBV MCP: datos financieros y regulación de México, como herramientas para modelos de IA" width="100%">
+  <img src="https://raw.githubusercontent.com/alanvaa06/cnbv-data/main/assets/banner.svg" alt="CNBV Data: datos financieros y regulación de México, como herramientas para modelos de IA" width="100%">
 </p>
 
 <div align="center">
 
 **Datos financieros y regulación pública de la CNBV, servidos como herramientas para asistentes de IA**
 
-<a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-1FA878" alt="Licencia MIT"></a>
+<a href="https://github.com/alanvaa06/cnbv-data/blob/main/LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-1FA878" alt="Licencia MIT"></a>
 <img src="https://img.shields.io/badge/Python-3.11%20a%203.13-12343A?logo=python&logoColor=white" alt="Python 3.11 a 3.13">
 <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/Model%20Context%20Protocol-servidor-12343A" alt="Servidor Model Context Protocol"></a>
 
@@ -45,7 +45,7 @@ distintos para lo mismo, el valor sale nulo y se muestran ambos.
 Todavía no está en PyPI:
 
 ```bash
-pip install "cnbv-mcp[todo] @ git+https://github.com/alanvaa06/CNBV_MCP"
+pip install "cnbv-data[todo] @ git+https://github.com/alanvaa06/cnbv-data"
 ```
 
 Los extras son `api`, `mcp` y `pandas`; `todo` los incluye. Sin extras quedan el paquete y la línea de comandos.
@@ -159,7 +159,7 @@ cnbv sincronizar banca_multiple.analisis normatividad
 ## Límites que conviene conocer
 
 - **Las unidades son inferidas.** Los archivos no las declaran. Se deducen de las claves y se comprobaron cruzando
-  fuentes; el detalle está en [`docs/references/fuentes-cnbv.md`](docs/references/fuentes-cnbv.md).
+  fuentes; el detalle está en [`docs/references/fuentes-cnbv.md`](https://github.com/alanvaa06/cnbv-data/blob/main/docs/references/fuentes-cnbv.md).
 - **Las emisoras y los fondos tardan más.** La primera consulta de cada uno toma unos 10 segundos, porque la CNBV los
   publica en páginas y no en archivos. Después sale de la caché.
 - **Es para un equipo, no para un sitio público.** Un proceso de la API atiende unas 40 consultas por segundo.
@@ -181,20 +181,20 @@ uv run pytest
 Las pruebas usan recortes de archivos reales y no tocan la red. `uv run pytest -m en_vivo` verifica contra los
 servidores de la CNBV.
 
-- [Arquitectura y decisiones](docs/references/arquitectura.md)
-- [Fuentes de la CNBV, unidades y rarezas](docs/references/fuentes-cnbv.md)
-- [Requerimientos](docs/prd/001-plataforma-datos-cnbv.md)
+- [Arquitectura y decisiones](https://github.com/alanvaa06/cnbv-data/blob/main/docs/references/arquitectura.md)
+- [Fuentes de la CNBV, unidades y rarezas](https://github.com/alanvaa06/cnbv-data/blob/main/docs/references/fuentes-cnbv.md)
+- [Requerimientos](https://github.com/alanvaa06/cnbv-data/blob/main/docs/prd/001-plataforma-datos-cnbv.md)
 
 ## Contribuir
 
-Abre un [issue](https://github.com/alanvaa06/CNBV_MCP/issues) si:
+Abre un [issue](https://github.com/alanvaa06/cnbv-data/issues) si:
 
 - encontraste una cifra que no cuadra: incluye el conjunto, el concepto y el periodo;
 - usas datos de la CNBV y quieres proponer una consulta que falte;
 - conoces detalles de sus archivos (formatos, unidades, cambios de metodología);
 - quieres participar en el código.
 
-Las instrucciones para trabajar con Claude Code están en [`CLAUDE.md`](CLAUDE.md).
+Las instrucciones para trabajar con Claude Code están en [`CLAUDE.md`](https://github.com/alanvaa06/cnbv-data/blob/main/CLAUDE.md).
 
 ## Aviso
 
@@ -202,7 +202,7 @@ Proyecto independiente, sin afiliación con la CNBV ni respaldo de ella. No es a
 
 ## Licencia
 
-Código bajo licencia [MIT](LICENSE). La licencia cubre este repositorio, no la información que publica la CNBV.
+Código bajo licencia [MIT](https://github.com/alanvaa06/cnbv-data/blob/main/LICENSE). La licencia cubre este repositorio, no la información que publica la CNBV.
 
 ---
 

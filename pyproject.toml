@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "cnbv-mcp"
+name = "cnbv-data"
 dynamic = ["version"]
 description = "Datos públicos de la CNBV: paquete Python, API REST y servidor MCP"
 readme = "README.md"
@@ -37,16 +37,16 @@ dependencies = [
 api = ["fastapi>=0.115", "uvicorn>=0.30"]
 mcp = ["mcp>=2.4,<3"]
 pandas = ["pandas>=2.2", "pyarrow>=16"]
-todo = ["cnbv-mcp[api,mcp,pandas]"]
+todo = ["cnbv-data[api,mcp,pandas]"]
 
 [dependency-groups]
-dev = ["cnbv-mcp[todo]", "mypy>=1.15", "pytest>=8.3", "ruff>=0.9", "types-lxml"]
+dev = ["cnbv-data[todo]", "mypy>=1.15", "pytest>=8.3", "ruff>=0.9", "types-lxml"]
 
 [project.scripts]
 cnbv = "cnbv.cli:app"
 
 [project.urls]
-Repository = "https://github.com/alanvaa06/CNBV_MCP"
+Repository = "https://github.com/alanvaa06/cnbv-data"
 
 [tool.hatch.version]
 path = "src/cnbv/_version.py"

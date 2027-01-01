@@ -495,7 +495,7 @@ def mcp(
 
 
 def _falta(extra: str, error: ImportError) -> typer.Exit:
-    _errores.print(f"Falta {error.name}. Instala: pip install 'cnbv-mcp[{extra}]'", markup=False)
+    _errores.print(f"Falta {error.name}. Instala: pip install 'cnbv-data[{extra}]'", markup=False)
     return typer.Exit(1)
 
 

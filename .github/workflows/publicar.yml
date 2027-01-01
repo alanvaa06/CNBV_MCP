@@ -1,0 +1,39 @@
+# Sube el paquete a PyPI al publicar una versión en GitHub. PyPI reconoce a este repositorio (Trusted Publisher),
+# así que no hay contraseñas ni tokens guardados.
+name: Publicar en PyPI
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  construir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - run: uv run pytest
+      - name: La etiqueta debe coincidir con la versión del paquete
+        run: test "${GITHUB_REF_NAME#v}" = "$(uv run python -c 'import cnbv; print(cnbv.__version__)')"
+      - run: uv build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paquete
+          path: dist/cnbv_data-*
+
+  publicar:
+    needs: construir
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: paquete
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

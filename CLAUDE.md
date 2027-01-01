@@ -1,4 +1,4 @@
-# CNBV_MCP — Claude Code instructions
+# cnbv-data — Claude Code instructions
 
 ## System Persona
 
